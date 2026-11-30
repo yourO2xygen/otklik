@@ -614,6 +614,24 @@ let selectionId;
       `reviews=${estB.json?.reviews}`);
   }
 
+  // охват разметки: app_key — оценка по конкретному приложению (в тестовой
+  // базе 2 приложения по 6 отзывов; вопрос login-woes никем не размечен,
+  // дельта без app_key = 12, с app_key = 6)
+  const estA = await postJSON('/api/questions/estimate', { key: 'login-woes', app_key: 'app-a' });
+  check('estimate: одиночная ветка с app_key → только отзывы приложения',
+    estA.status === 200 && estA.json?.known === true && estA.json.reviews === 6, `reviews=${estA.json?.reviews}`);
+  const estBatchA = await postJSON('/api/questions/estimate', { question_ids: [qid], app_key: 'app-a' });
+  check('estimate: пакетная ветка с app_key ≠ без него',
+    estBatchA.status === 200 && estBatchA.json?.known === true && estBatchA.json.reviews === 6 && estBatchA.json.reviews < 12,
+    `reviews=${estBatchA.json?.reviews}`);
+  const estNewA = await postJSON('/api/questions/estimate', { key: 'brand-new-app-scoped', app_key: 'app-b' });
+  check('estimate: новый вопрос с app_key → корпус только этого приложения',
+    estNewA.status === 200 && estNewA.json?.known === false && estNewA.json.reviews === 6, `reviews=${estNewA.json?.reviews}`);
+  const estBadKey = await postJSON('/api/questions/estimate', { key: 'login-woes', app_key: 123 });
+  check('estimate: нестроковый app_key → 400', estBadKey.status === 400);
+  const estNoApp = await postJSON('/api/questions/estimate', { key: 'login-woes', app_key: 'no-such-app' });
+  check('estimate: неизвестное приложение → 404', estNoApp.status === 404);
+
   // удаление пользовательского вопроса — физически, без сирот
   const del = await postJSON('/api/questions/login-woes', null, 'DELETE');
   check('DELETE пользовательского вопроса', del.status === 200 && del.json?.removed === true);

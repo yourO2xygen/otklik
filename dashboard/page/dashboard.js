@@ -503,6 +503,8 @@
       'новых неразмеченных отзывов: ' + fmtInt(r.total_new_missing) + '\n' +
       'запросов к модели: ' + fmtInt(est.requests) + ' (~' + mm + ' мин)';
     if (!window.confirm(msg)) return; // страховка: никаких LLM-запросов без подтверждения
+    // Охват = все приложения (app_key не указан): гэпсы и их estimate
+    // считаются /api/annotate/gaps по всей видимой базе, без среза.
     apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: ids }, origin: 'dashboard' })
       .then(function (job) {
         markJobStarted(job && job.job_id); // финал доведёт watcher Ф1
@@ -1141,6 +1143,36 @@
     })).length;
     var statusNote = el('div', { class: 'otk-note', style: 'display:none' });
 
+    // Разметка по одному приложению: ВСЕ активные вопросы × только отзывы
+    // этого приложения (payload profile с app_key). Цена — через
+    // /api/questions/estimate с тем же app_key, запуск — после confirm.
+    function annotateAppReviews(a, noteEl) {
+      var ids = ((st.questions || []).filter(function (q) { return q.active; })).map(function (q) { return q.id; });
+      if (!ids.length) {
+        noteEl.style.display = '';
+        noteEl.textContent = 'Нет активных вопросов — размечать нечего';
+        return;
+      }
+      apiSend('POST', '/api/questions/estimate', { question_ids: ids, app_key: a.app_key })
+        .then(function (est) {
+          var mm = Math.max(1, Math.round((est.est_seconds || 0) / 60));
+          var msg = 'Разметить все активные вопросы (' + ids.length + ') по приложению «' + (a.name || a.app_key) + '»?\n\n' +
+            'Будет размечено только недостающее (дельта; охват — только это приложение):\n' +
+            'отзывов с дырами: ' + fmtInt(est.reviews) + '\n' +
+            'запросов к модели: ' + fmtInt(est.requests) + ' (~' + mm + ' мин)';
+          if (!window.confirm(msg)) return null;
+          return apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: ids, app_key: a.app_key }, origin: 'dashboard' })
+            .then(function (job) {
+              markJobStarted(job && job.job_id); // финал доведёт watcher Ф1
+              toast('«' + (a.name || a.app_key) + '»: разметка поставлена в очередь (джоба №' + (job && job.job_id) + ')');
+            });
+        })
+        .catch(function (err) {
+          noteEl.style.display = '';
+          noteEl.textContent = 'Не удалось запустить разметку: ' + err.message;
+        });
+    }
+
     var appRows = apps.map(function (a) {
       // иконка из стора (fallback — кружок с первой буквой, если иконки нет)
       var ico = a.icon_url
@@ -1170,6 +1202,13 @@
         el('td', { class: 'num', text: fmtInt(a.reviews_total) }),
         el('td', { class: 'otk-cell-muted', text: fmtDate(a.first_date) + ' — ' + fmtDate(a.last_date) }),
         el('td', { style: 'text-align:right;white-space:nowrap' }, [
+          el('button', {
+            class: 'otk-btn otk-btn-small otk-btn-secondary',
+            text: 'Разметить',
+            title: 'Разметить по этому приложению: все активные вопросы по отзывам только «' + (a.name || a.app_key) + '» (дельта, после оценки цены)',
+            onclick: function (ev) { ev.stopPropagation(); annotateAppReviews(a, statusNote); },
+          }),
+          ' ',
           el('button', {
             class: 'otk-btn otk-btn-small otk-btn-secondary',
             text: '×', title: 'Убрать «' + (a.name || a.app_key) + '» из списка (данные останутся в базе)',
@@ -1849,7 +1888,8 @@
       btn.disabled = true;
       btn.textContent = 'Считаю цену…';
       var annotatedN = q.coverage ? q.coverage.annotated : 0;
-      apiSend('POST', '/api/questions/estimate', { question_ids: [q.id] })
+      var scope = annotateScopeKey(); // охват разметки (select в баре P1.7)
+      apiSend('POST', '/api/questions/estimate', { question_ids: [q.id], app_key: scope || undefined })
         .then(function (est) {
           if (!est.reviews) {
             batchNote.textContent = 'Разметка по вопросу «' + q.title + '» актуальна — доразметка не нужна';
@@ -1858,12 +1898,13 @@
           }
           var mm = Math.max(1, Math.round((est.est_seconds || 0) / 60));
           var msg = 'Доразметать вопрос «' + q.title + '»?\n\n' +
+            'Охват: ' + (scope ? appName(scope) : 'все приложения') + '\n\n' +
             'Размечено ' + fmtInt(annotatedN) + ' из ' + fmtInt(totalReviews) + ' отзывов.\n' +
             'Будет размечено только недостающее (дельта):\n' +
             'отзывов с дырами: ' + fmtInt(est.reviews) + '\n' +
             'запросов к модели: ' + fmtInt(est.requests) + ' (~' + mm + ' мин)';
           if (!window.confirm(msg)) { btn.disabled = false; btn.textContent = 'Пересчитать'; return null; }
-          return apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: [q.id] }, origin: 'dashboard' })
+          return apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: [q.id], app_key: scope || undefined }, origin: 'dashboard' })
             .then(function (job) {
               // fix5 Ф1 №4: старт-флоу — toast + регистрация для watcher-финала
               markJobStarted(job && job.job_id);
@@ -1878,6 +1919,22 @@
           btn.disabled = false; btn.textContent = 'Пересчитать';
         });
     }
+
+    // P1.7+: охват разметки — «Все приложения» или конкретное приложение
+    // (apps из state; их немного, списка хватает). Выбранный app_key уходит
+    // и в /api/questions/estimate, и в payload джобы profile — можно
+    // разметить только отзывы своего приложения, а не весь корпус.
+    var scopeSel = el('select', {
+      class: 'otk-btn otk-btn-secondary otk-btn-small',
+      'aria-label': 'Охват разметки',
+      title: 'По каким приложениям считать дыры и пускать разметку. «Все приложения» — весь корпус.',
+    });
+    scopeSel.appendChild(el('option', { value: '', text: 'Охват разметки: все приложения' }));
+    ((S.state && S.state.apps) || []).forEach(function (a) {
+      scopeSel.appendChild(el('option', { value: a.app_key, text: 'Охват разметки: ' + (a.name || a.app_key) }));
+    });
+    // Текущий охват: null = все приложения, иначе app_key.
+    function annotateScopeKey() { return scopeSel.value || null; }
 
     // P1.7: пакетный запуск разметки. Отмеченные вопросы → одна джоба
     // profile с question_ids. Джоба закрывает только ДЫРЫ («только новые»
@@ -1894,19 +1951,36 @@
       batchBtn.style.display = picked.size ? '' : 'none';
       batchBtn.textContent = 'Разметить выбранные (' + picked.size + ')';
     }
+    // Смена охвата — сразу пересчёт цены по отмеченным вопросам (иначе
+    // пользователь видел бы цифру прошлого охвата до клика).
+    scopeSel.addEventListener('change', function () {
+      var label = scopeSel.value ? appName(scopeSel.value) : 'все приложения';
+      if (!picked.size) {
+        batchNote.textContent = 'Разметка идёт только по новым отзывам (дельта) · охват: ' + label;
+        return;
+      }
+      batchNote.textContent = 'Пересчитываю цену по охвату «' + label + '»…';
+      apiSend('POST', '/api/questions/estimate', { question_ids: Array.from(picked), app_key: scopeSel.value || undefined })
+        .then(function (est) {
+          batchNote.textContent = 'Дельта по охвату «' + label + '»: отзывов с дырами ' + fmtInt(est.reviews) + ', запросов ' + fmtInt(est.requests);
+        })
+        .catch(function () { batchNote.textContent = 'Не удалось пересчитать цену'; });
+    });
     batchBtn.addEventListener('click', function () {
       var ids = Array.from(picked);
+      var scope = annotateScopeKey();
       batchBtn.disabled = true;
       batchBtn.textContent = 'Считаю цену…';
-      apiSend('POST', '/api/questions/estimate', { question_ids: ids })
+      apiSend('POST', '/api/questions/estimate', { question_ids: ids, app_key: scope || undefined })
         .then(function (est) {
           var mm = Math.max(1, Math.round((est.est_seconds || 0) / 60));
           var msg = 'Запустить разметку по ' + ids.length + ' вопрос(ам)?\n\n' +
+            'Охват: ' + (scope ? appName(scope) : 'все приложения') + '\n\n' +
             'Будет размечено только то, чего ещё нет (дельта):\n' +
             'отзывов с дырами: ' + fmtInt(est.reviews) + '\n' +
             'запросов к модели: ' + fmtInt(est.requests) + ' (~' + mm + ' мин)';
           if (!window.confirm(msg)) { batchBtn.disabled = false; syncBatch(); return null; }
-          return apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: ids }, origin: 'dashboard' })
+          return apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: ids, app_key: scope || undefined }, origin: 'dashboard' })
             .then(function (job) {
               // fix5 Ф1 №3: старт-флоу — toast + регистрация для watcher-финала
               markJobStarted(job && job.job_id);
@@ -1923,6 +1997,7 @@
         });
     });
     batchBar.appendChild(batchNote);
+    batchBar.appendChild(scopeSel);
     batchBar.appendChild(batchBtn);
     host.appendChild(batchBar);
 
@@ -2047,23 +2122,70 @@
   }
 
   // Модалка создания/правки вопроса. q === null → создание.
+  // Карточка для новичка: «Название вопроса» → «Описание» → «Вопрос»
+  // (тип ответа + сам вопрос + варианты/градации). Ключ, порог уверенности,
+  // тумблер «Активен», правило отбора по теме и доп. метки — свёрнуты в
+  // раздел «Дополнительно» (на правке раскрывается, если заполнено
+  // нестандартное). Контракт POST /api/questions не меняется: из простых
+  // полей items собираются здесь же (relevant — фильтр «по теме», noul).
   function openQuestionModal(q, onSaved) {
     if (document.querySelector('.otk-modal-backdrop')) return;
     var isNew = !q;
+    var isBase = !isNew && q.layer === 'base';
     var backdrop = el('div', { class: 'otk-modal-backdrop' });
     var modal = el('div', { class: 'otk-modal otk-qmodal', role: 'dialog', 'aria-modal': 'true', 'aria-label': isNew ? 'Новый вопрос' : 'Правка вопроса' });
     backdrop.appendChild(modal);
 
-    var items = isNew
-      ? [Object.assign({}, RELEVANT_TEMPLATE)]
-      : (q.items || []).map(function (i) { return Object.assign({}, i, { criteria_json: Array.isArray(i.criteria_json) ? i.criteria_json.slice() : i.criteria_json }); });
+    // Примеры вынесены из placeholder в подсказки рядом с полем (ТЗ по
+    // валидации): поле честно пустое, дефолтный/примерный текст в базу не
+    // уедет — кнопки сохранения его не пропустят.
+    var EXAMPLE_TITLE = 'Жалобы на вход после смены телефона';
+    var EXAMPLE_QUESTION = 'Не может войти в аккаунт после смены номера телефона?';
+    var EXAMPLE_DESC = 'Например: «Сюда относим отзывы, где пользователь не может войти после смены номера телефона».';
+    var TEMPLATES = [EXAMPLE_TITLE, EXAMPLE_QUESTION, RELEVANT_TEMPLATE.instructions];
 
-    var titleInput = el('input', { type: 'text', value: q ? q.title : '', maxlength: '160', placeholder: 'Например: «Жалобы на вход после смены телефона»' });
-    var keyInput = el('input', { type: 'text', value: q ? q.key : '', maxlength: '60', placeholder: 'автоматически из названия' });
+    // --- состояние: relevant — служебная метка-фильтр «относится ли отзыв
+    // к теме» (уходит в items как item_key='relevant'); order — прочие
+    // метки; main — метка, к которой привязан блок «Вопрос» (обычно сам
+    // фильтр «да/нет» или отдельная метка выбора/шкалы).
+    function cloneItem(i) {
+      var c = i && i.criteria_json;
+      return Object.assign({}, i, { criteria_json: Array.isArray(c) ? c.slice() : (c == null ? null : c) });
+    }
+    var relevant = null;
+    var order = [];
+    if (isNew) {
+      relevant = { item_key: 'relevant', jev_type: 'noul', instructions: '', criteria_json: null };
+    } else {
+      (q.items || []).forEach(function (i0) {
+        if (!relevant && i0.item_key === 'relevant') relevant = cloneItem(i0);
+        else order.push(cloneItem(i0));
+      });
+    }
+    var main = relevant || order.shift()
+      || { item_key: slugifyText(q && q.title) + '-x', jev_type: 'noul', instructions: '', criteria_json: null };
+    var detached = null; // метка, «отцепленная» от блока «Вопрос» сменой типа
+
+    // --- простые поля ---
+    var titleInput = el('input', { type: 'text', maxlength: '160' });
+    titleInput.value = q ? (q.title || '') : '';
+    var descInput = el('textarea', { rows: '2', maxlength: '400' });
+    if (q && q.description) descInput.value = q.description;
+    var typeSel = el('select', { 'aria-label': 'Тип ответа' },
+      [['noul', 'Да или нет'], ['choice', 'Выбор из вариантов'], ['score', 'Оценка по шкале']]
+        .map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    typeSel.value = ['noul', 'choice', 'score'].indexOf(main.jev_type) >= 0 ? main.jev_type : 'noul';
+    if (isBase) typeSel.disabled = true;
+    var qText = el('textarea', { rows: '2', maxlength: '600' });
+    qText.value = main.instructions || '';
+    var critInput = el('textarea', { rows: '3', 'aria-label': 'Варианты ответа или градации шкалы' });
+    var critWrap = el('label', { class: 'full' });
+
+    // --- «Дополнительно» ---
+    var keyInput = el('input', { type: 'text', maxlength: '60', placeholder: 'автоматически из названия' });
+    keyInput.value = q ? (q.key || '') : '';
     if (!isNew) keyInput.readOnly = true;
     var keyTouched = false;
-    var descInput = el('textarea', { rows: '2', maxlength: '400', placeholder: 'Что относится к вопросу, а что нет — коротко, для людей' });
-    if (q && q.description) descInput.value = q.description;
     var confInput = el('input', { type: 'number', min: '0.3', max: '0.99', step: '0.05', value: q ? q.min_confidence : 0.6 });
     // Тумблер «Активен» — ЕДИНСТВЕННОЕ место управления активностью
     // (в таблице — только статус). upsert принимает active, но изменение
@@ -2077,117 +2199,253 @@
         : 'не размечается впредь; собранная разметка сохранена';
     }
     activeCb.addEventListener('change', drawActiveState);
-    drawActiveState();
-
-    var itemsHost = el('div', { class: 'otk-stack' });
-    var estNote = el('div', { class: 'otk-cell-muted', text: '…' } );
+    // правило фильтра «по теме» — редактируется, только пока сам главный
+    // вопрос не «да/нет» (тогда вопросом является сам фильтр)
+    var relInstrTa = el('textarea', { rows: '3' });
+    if (relevant) relInstrTa.value = relevant.instructions || '';
+    var relFilterWrap = el('div');
+    var relTouched = !isNew; // на правке своё правило уже есть — молча не подменяем
+    var othersHost = el('div', { class: 'otk-stack' });
+    var addHost = el('div', { class: 'otk-flex-between', style: 'margin-top:10px' });
+    var estNote = el('div', { class: 'otk-cell-muted', text: '…' });
     var saveBtn = el('button', { type: 'button', class: 'otk-btn', text: isNew ? 'Создать' : 'Сохранить' });
     var rerunBtn = el('button', { type: 'button', class: 'otk-btn', text: isNew ? 'Создать и разметить' : 'Сохранить и разметить (только новые)', title: 'Сохранить и поставить в очередь джобу разметки. Размечаются только отзывы без актуальной разметки этого вопроса (дельта) — уже готовое не трогается' });
     var closeBtn = el('button', { type: 'button', class: 'otk-btn otk-btn-secondary', text: 'Закрыть' });
     var modalNote = el('div', { class: 'otk-cell-muted', style: 'min-height:20px', role: 'status' });
+    var valNote = el('div', { class: 'otk-form-hint', style: 'min-height:18px;font-weight:600', role: 'alert' });
 
     function close() { backdrop.remove(); document.removeEventListener('keydown', onKey); }
     function onKey(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     backdrop.addEventListener('mousedown', function (e) { if (e.target === backdrop) close(); });
 
+    function slugTitle() { return titleInput.value.trim() || 'тема'; }
+    // автосборка правила релевантности из названия/описания — показывается
+    // пользователю в «Дополнительно» и правится руками, без тайного текста
+    function autoRelInstr() {
+      return 'Относится ли отзыв к теме «' + slugTitle() + '»? Ответь строго «да» или «нет».'
+        + (descInput.value.trim() ? ' Что относится к теме: ' + descInput.value.trim() + '.' : '');
+    }
+    function liveAutoRel() {
+      if (isNew && !relTouched && relevant && main !== relevant) {
+        relevant.instructions = autoRelInstr();
+        relInstrTa.value = relevant.instructions;
+      }
+    }
     function syncKey() {
       if (isNew && !keyTouched) keyInput.value = slugifyText(titleInput.value);
     }
-    titleInput.addEventListener('input', syncKey);
-    keyInput.addEventListener('input', function () { keyTouched = true; });
+    function critLines(v) {
+      return String(v == null ? '' : v).split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+    function hasCrit(it) {
+      return Array.isArray(it.criteria_json) ? it.criteria_json.length > 0 : !!String(it.criteria_json || '').trim();
+    }
+    function defCrit(it, v) {
+      if (v === 'choice') it.criteria_json = ['negative', 'positive'];
+      if (v === 'score') it.criteria_json = ['info', 'minor', 'major', 'blocker'];
+    }
+    function bindCrit() {
+      var c = main.criteria_json;
+      critInput.value = Array.isArray(c) ? c.join('\n') : (typeof c === 'string' ? c : '');
+    }
+    function drawCritWrap() {
+      critWrap.textContent = '';
+      if (!main || main.jev_type === 'noul') { critWrap.style.display = 'none'; return; }
+      critWrap.style.display = '';
+      var isChoice = main.jev_type === 'choice';
+      critWrap.appendChild(document.createTextNode(isChoice ? 'Варианты ответа' : 'Градации шкалы'));
+      critWrap.appendChild(critInput);
+      critWrap.appendChild(el('span', { class: 'otk-form-hint', text: isChoice
+        ? 'По одному варианту в строке — ИИ выберет один из них. Например: «не работает», «работает», «иногда».'
+        : 'По одной градации в строке, от лёгкой к серьёзной. Например: «замечание», «неудобство», «не работает».' }));
+    }
+    function drawRelFilter() {
+      relFilterWrap.textContent = '';
+      if (!relevant || main === relevant) return;
+      relInstrTa.value = relevant.instructions || '';
+      relFilterWrap.appendChild(el('div', { class: 'full', style: 'display:grid;gap:6px;margin-top:10px' }, [
+        'Правило отбора по теме (для опытных)',
+        relInstrTa,
+        el('span', { class: 'otk-form-hint', text: 'Сначала ИИ по этому правилу решает, относится ли отзыв к теме, и только потом отвечает на вопрос. Собирается автоматически из названия и описания — можно поправить руками.' }),
+      ]));
+    }
 
-    function itemForm(item, idx) {
-      var typeNames = { noul: 'да/нет', choice: 'выбор', score: 'шкала' };
-      var isBaseItem = q && q.layer === 'base';
-      var typeSel = el('select', {},
-        [['noul', 'Да/нет — «относится ли отзыв к теме»'], ['choice', 'Выбор варианта'], ['score', 'Оценка по шкале']]
+    // смена типа ответа: всё, что уже было, сохраняется — метки не теряются
+    function applyType(v) {
+      if (!relevant) { // экзотика legacy: единственная метка и есть вопрос
+        main.jev_type = v;
+        if (!hasCrit(main)) defCrit(main, v);
+      } else if (main === relevant) {
+        if (v === 'noul') { relevant.jev_type = 'noul'; } // фильтр был не «да/нет» — возвращаем
+        else {
+          // да/нет → выбор/шкала: сам вопрос уезжает в отдельную метку,
+          // фильтр «по теме» остаётся фоном (его правило — в «Дополнительно»)
+          relevant.jev_type = 'noul';
+          if (detached) {
+            order = order.filter(function (x) { return x !== detached; });
+            main = detached;
+            detached = null;
+          } else {
+            main = Object.assign({}, relevant, {
+              item_key: slugifyText(titleInput.value) + '-q',
+              criteria_json: null,
+            });
+          }
+          main.jev_type = v;
+          if (!hasCrit(main)) defCrit(main, v);
+          qText.value = main.instructions || '';
+          // на новом вопросе правило фильтра собираем из названия/описания
+          if (isNew && !String(relevant.instructions || '').trim()) {
+            relevant.instructions = autoRelInstr();
+          }
+        }
+      } else if (v === 'noul') {
+        // выбор/шкала → да/нет: вопросом становится сам фильтр по теме;
+        // прежняя метка не теряется — уезжает в «Дополнительно»
+        if (order.indexOf(main) < 0) order.push(main);
+        detached = main;
+        main = relevant;
+        qText.value = relevant.instructions || '';
+      } else {
+        main.jev_type = v;
+        if (!hasCrit(main)) defCrit(main, v);
+      }
+      bindCrit();
+      drawCritWrap();
+    }
+
+    function payloadCount() {
+      var n = (relevant ? 1 : 0) + (main && main !== relevant ? 1 : 0);
+      order.forEach(function (x) { if (x !== main) n++; });
+      return n;
+    }
+
+    // прочие метки (только в «Дополнительно») — редактор без потерь
+    function otherForm(item) {
+      var sel = el('select', {},
+        [['noul', 'Да или нет'], ['choice', 'Выбор из вариантов'], ['score', 'Оценка по шкале']]
           .map(function (o) { return el('option', { value: o[0], text: o[1], selected: item.jev_type === o[0] ? 'selected' : null }); }));
-      typeSel.value = item.jev_type;
-      if (isBaseItem) typeSel.disabled = true;
-      typeSel.addEventListener('change', function () {
-        item.jev_type = typeSel.value;
-        if (typeSel.value === 'choice' && !item.criteria_json) item.criteria_json = ['negative', 'positive'];
-        if (typeSel.value === 'score' && !item.criteria_json) item.criteria_json = ['info', 'minor', 'major', 'blocker'];
-        renderItems();
+      sel.value = ['noul', 'choice', 'score'].indexOf(item.jev_type) >= 0 ? item.jev_type : 'noul';
+      if (isBase) sel.disabled = true;
+      sel.addEventListener('change', function () {
+        item.jev_type = sel.value;
+        if (!hasCrit(item)) defCrit(item, sel.value);
+        renderAdvanced();
       });
-
-      var instr = el('textarea', { rows: '3', 'aria-label': 'Инструкция модели' });
+      var instr = el('textarea', { rows: '2', 'aria-label': 'Инструкция модели' });
       instr.value = item.instructions || '';
       instr.addEventListener('input', function () { item.instructions = instr.value; });
-
-      var critInput = el('textarea', { rows: '3', placeholder: 'по одному варианту в строке' });
-      if (Array.isArray(item.criteria_json)) critInput.value = item.criteria_json.join('\n');
-      else if (typeof item.criteria_json === 'string' && item.criteria_json) critInput.value = item.criteria_json;
-      critInput.addEventListener('input', function () {
-        var lines = critInput.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+      var crit = el('textarea', { rows: '2', placeholder: 'по одному варианту в строке' });
+      var c0 = item.criteria_json;
+      crit.value = Array.isArray(c0) ? c0.join('\n') : (typeof c0 === 'string' ? c0 : '');
+      crit.addEventListener('input', function () {
+        var lines = critLines(crit.value);
         item.criteria_json = lines.length ? lines : null;
       });
-
-      var box = el('div', { class: 'otk-qitem' }, [
-        el('div', { class: 'otk-flex-between' }, [
-          el('strong', { text: 'Метка ' + (idx + 1) + (item.item_key ? ' · ' + item.item_key : '') }),
-          (isNew || q.layer === 'user') && items.length > 1 && item.item_key !== 'relevant'
-            ? el('button', { type: 'button', class: 'otk-btn otk-btn-secondary', text: '×', title: 'Удалить метку', onclick: function () {
-                items = items.filter(function (x) { return x !== item; });
-                renderItems();
-              } })
-            : null,
-        ].filter(Boolean)),
-        item.item_key === 'relevant'
-          ? el('span', { class: 'otk-form-hint', text: '«Релевантность» — правило попадания в подборки, её удалить нельзя. Удалить: сначала другие метки.' })
+      var head = el('div', { class: 'otk-flex-between' }, [
+        el('strong', { text: 'Метка «' + (item.item_key || 'без ключа') + '»' }),
+        (isNew || q.layer === 'user') && payloadCount() > 1
+          ? el('button', { type: 'button', class: 'otk-btn otk-btn-secondary otk-btn-small', text: '×', title: 'Удалить метку', onclick: function () {
+              order = order.filter(function (x) { return x !== item; });
+              renderAdvanced();
+            } })
           : null,
-        el('label', {}, ['Тип ответа модели', typeSel]),
-        el('label', {}, ['Инструкция', instr, el('span', { class: 'otk-form-hint', text: 'Главный рычаг точности — примеры «да» и «анти-примеры нет». Модель видит текст отзыва без автора.' })]),
-        item.jev_type === 'noul'
-          ? el('div', { class: 'otk-form-hint', text: 'Варианты ответа: да/нет — шкала не нужна.' })
-          : el('label', {}, ['Варианты/шкала', critInput]),
+      ].filter(Boolean));
+      return el('div', { class: 'otk-qitem' }, [
+        head,
+        el('label', {}, ['Тип ответа', sel]),
+        el('label', {}, ['Инструкция модели', instr, el('span', { class: 'otk-form-hint', text: 'Модель видит текст отзыва без автора.' })]),
+        el('label', {}, ['Варианты/шкала', crit]),
       ]);
-      return box;
     }
 
-    var addBtns = null;
-    function renderItems() {
-      itemsHost.textContent = '';
-      items.forEach(function (it, i) { itemsHost.appendChild(itemForm(it, i)); });
-      itemsHost.appendChild(addBtns);
+    function drawAddBtns() {
+      addHost.textContent = '';
+      addHost.appendChild(el('span', { class: 'otk-cell-muted', text: 'Меток: ' + payloadCount() + ' из 3' }));
+      var btns = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' });
+      [
+        [TOPIC_ITEM_PRESETS.severity_topic, '+ серьёзность', 'Добавить оценку серьёзности по шкале'],
+        [TOPIC_ITEM_PRESETS.sentiment_topic, '+ тональность', 'Добавить оценку тональности по вариантам'],
+        [TOPIC_ITEM_PRESETS.feature_topic, '+ какая функция', 'Чеклист «какая функция затронута»: модель называет функцию 1–2 словами; частоты — кнопкой «Темы» у подборки'],
+      ].forEach(function (p) {
+        if (payloadCount() >= 3) return;
+        btns.appendChild(el('button', { type: 'button', class: 'otk-btn otk-btn-secondary otk-btn-small', text: p[1], title: p[2], onclick: function () {
+          order.push(cloneItem(p[0]));
+          renderAdvanced();
+        } }));
+      });
+      addHost.appendChild(btns);
+    }
+
+    function renderAdvanced() {
+      othersHost.textContent = '';
+      order.forEach(function (it) { if (it !== main) othersHost.appendChild(otherForm(it)); });
+      drawRelFilter();
+      drawAddBtns();
       syncEstimate();
     }
-
-    addBtns = el('div', { class: 'otk-flex-between' }, [
-      el('span', { class: 'otk-cell-muted', text: 'Меток: ' + items.length + ' из 3' }),
-      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
-        items.length < 3
-          ? el('button', { type: 'button', class: 'otk-btn otk-btn-secondary', text: '+ серьёзность', title: 'Добавить оценку серьёзности по шкале', onclick: function () { if (items.length < 3) { items.push(Object.assign({}, TOPIC_ITEM_PRESETS.severity_topic)); renderItems(); } } })
-          : null,
-        items.length < 3
-          ? el('button', { type: 'button', class: 'otk-btn otk-btn-secondary', text: '+ тональность', title: 'Добавить оценку тональности по вариантам', onclick: function () { if (items.length < 3) { items.push(Object.assign({}, TOPIC_ITEM_PRESETS.sentiment_topic)); renderItems(); } } })
-          : null,
-        items.length < 3
-          ? el('button', { type: 'button', class: 'otk-btn otk-btn-secondary', text: '+ какая функция', title: 'Чеклист «какая функция затронута»: модель называет функцию 1–2 словами; частоты — кнопкой «Темы» у подборки', onclick: function () { if (items.length < 3) { items.push(Object.assign({}, TOPIC_ITEM_PRESETS.feature_topic)); renderItems(); } } })
-          : null,
-      ].filter(Boolean)),
-    ]);
-    renderItems();
 
     // --- цена правки: сколько отзывов придётся переразметить ---
     var estCache = null;
     function syncEstimate() {
       estCache = null;
-      apiSend('POST', '/api/questions/estimate', { key: q ? q.key : null, items_count: items.length })
+      apiSend('POST', '/api/questions/estimate', { key: q ? q.key : null, items_count: payloadCount() })
         .then(function (est) {
           estCache = est;
           var mm = Math.max(1, Math.round((est.est_seconds || 0) / 60));
           estNote.textContent = isNew
-            ? 'Новый вопрос: разметка затронет весь корпус ~' + fmtInt(est.reviews) + ' отзывов (~' + fmtInt(est.requests) + ' запросов, ~' + mm + ' мин).'
+            ? 'После сохранения разметка займёт ~' + mm + ' мин и ~' + fmtInt(est.requests) + ' запросов к ИИ (весь корпус, ~' + fmtInt(est.reviews) + ' отзывов).'
             : (est.reviews
-              ? 'Правка: переразметить ~' + fmtInt(est.reviews) + ' отзывов (~' + fmtInt(est.requests) + ' запросов, ~' + mm + ' мин).'
-              : 'Разметка по этому вопросу актуальна — переразметка не нужна.');
+              ? 'После сохранения переразметка займёт ~' + mm + ' мин и ~' + fmtInt(est.requests) + ' запросов к ИИ (~' + fmtInt(est.reviews) + ' отзывов).'
+              : 'Разметка по этому вопросу актуальна — переразмечать ничего не нужно.');
         })
         .catch(function () { estNote.textContent = 'оценка недоступна'; });
     }
 
+    // --- валидация: пустое поле или текст из подсказки не пропускаем.
+    // На правке проверяем только реально изменённое — в существующих
+    // вопросах может лежать любой текст, их сохранение не блокируется.
+    var initTitle = titleInput.value;
+    var initQText = qText.value;
+    var initCrit = '';
+    function validate() {
+      var errs = [];
+      var t = titleInput.value.trim();
+      if (!t && (isNew || t !== initTitle.trim())) errs.push('Заполните «Название вопроса» — под ним вопрос появится в фильтрах.');
+      else if (isNew && TEMPLATES.indexOf(t) >= 0) errs.push('В названии — пример из подсказки. Напишите название своими словами.');
+      var qt = qText.value.trim();
+      if (!qt && (isNew || qt !== initQText.trim())) errs.push('Заполните «Вопрос» — его ИИ будет задавать к каждому отзыву.');
+      else if (isNew && TEMPLATES.indexOf(qt) >= 0) errs.push('В вопросе — пример из подсказки. Сформулируйте свой вопрос.');
+      if (main && main.jev_type !== 'noul') {
+        var lines = critLines(critInput.value);
+        if (!lines.length && (isNew || critInput.value !== initCrit)) {
+          errs.push(main.jev_type === 'choice'
+            ? 'Добавьте варианты ответа — по одному в строке.'
+            : 'Задайте градации шкалы — по одной в строке.');
+        }
+      }
+      if (isNew && !keyInput.value.trim()) errs.push('Не получилось собрать ключ из названия — поправьте название или заполните «Ключ» в «Дополнительно».');
+      valNote.textContent = errs[0] || '';
+      valNote.style.color = errs.length ? 'var(--red)' : '';
+      saveBtn.disabled = rerunBtn.disabled = errs.length > 0;
+      return errs.length > 0;
+    }
+
+    // --- сборка payload POST /api/questions (контракт прежний) ---
+    function serializeItem(it) {
+      return {
+        item_key: it.item_key || (slugifyText(titleInput.value) + '-x'),
+        jev_type: it.jev_type,
+        instructions: it.instructions,
+        criteria_json: it.criteria_json == null ? null : it.criteria_json,
+      };
+    }
     function collect() {
+      var itemsOut = [];
+      if (relevant) itemsOut.push(serializeItem(relevant));
+      if (main && main !== relevant) itemsOut.push(serializeItem(main));
+      order.forEach(function (it) { if (it !== main) itemsOut.push(serializeItem(it)); });
       return {
         key: keyInput.value.trim(),
         title: titleInput.value.trim(),
@@ -2195,18 +2453,12 @@
         description: descInput.value.trim() || null,
         min_confidence: Number(confInput.value),
         active: activeCb.checked ? 1 : 0,
-        items: items.map(function (it) {
-          return {
-            item_key: it.item_key || slugifyText(titleInput.value) + '-x',
-            jev_type: it.jev_type,
-            instructions: it.instructions,
-            criteria_json: it.criteria_json ?? null,
-          };
-        }),
+        items: itemsOut,
       };
     }
 
     function doSave(withRerun) {
+      if (validate()) return; // кнопки и так disabled — но на всякий случай
       var body = collect();
       apiSend('POST', '/api/questions', body).then(function (res) {
         if (res && res.error) { modalNote.textContent = res.error; return; }
@@ -2219,7 +2471,7 @@
           if (!withRerun) onSaved();
         };
         if (withRerun && savedId) {
-          apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: [savedId] }, origin: 'dashboard' })
+          apiSend('POST', '/api/jobs', { type: 'profile', payload: { question_ids: [savedId], app_key: null }, origin: 'dashboard' })
             .then(function (job) {
               markJobStarted(job && job.job_id); // fix5 Ф1 №6: финал — через watcher
               modalNote.textContent = 'Разметка в очереди (джоба ' + (job && job.job_id) + ')…';
@@ -2232,6 +2484,25 @@
         }
       }).catch(function (err) { modalNote.textContent = err.message; });
     }
+
+    titleInput.addEventListener('input', function () { syncKey(); liveAutoRel(); validate(); });
+    descInput.addEventListener('input', function () { liveAutoRel(); });
+    keyInput.addEventListener('input', function () { keyTouched = true; validate(); });
+    qText.addEventListener('input', function () { main.instructions = qText.value; validate(); });
+    critInput.addEventListener('input', function () {
+      var lines = critLines(critInput.value);
+      main.criteria_json = lines.length ? lines : null;
+      validate();
+    });
+    typeSel.addEventListener('change', function () {
+      applyType(typeSel.value);
+      renderAdvanced();
+      validate();
+    });
+    relInstrTa.addEventListener('input', function () {
+      relTouched = true;
+      if (relevant) relevant.instructions = relInstrTa.value;
+    });
     saveBtn.addEventListener('click', function () { doSave(false); });
     rerunBtn.addEventListener('click', function () { doSave(true); });
     closeBtn.addEventListener('click', close);
@@ -2262,11 +2533,30 @@
     actions.appendChild(leftActs);
     actions.appendChild(el('div', { style: 'display:flex;gap:8px' }, [closeBtn, saveBtn, rerunBtn]));
 
+    // --- простая карточка: три блока, которые нужны новичку ---
     var formGrid = el('div', { class: 'otk-form-grid' });
-    formGrid.appendChild(el('label', {}, ['Название', titleInput, el('span', { class: 'otk-form-hint', text: 'Человеческими словами — так вопрос виден в списках и отчётах.' })]));
-    formGrid.appendChild(el('label', {}, ['Ключ (slug)', keyInput, el('span', { class: 'otk-form-hint', text: 'Технический идентификатор для API и агента; после создания не меняется.' })]));
-    formGrid.appendChild(el('label', { class: 'full' }, ['Описание', descInput]));
-    formGrid.appendChild(el('label', {}, ['Порог уверенности', confInput, el('span', { class: 'otk-form-hint', text: 'Отзывы, где модель менее уверена, попадают в «На проверку».' })]));
+    formGrid.appendChild(el('label', { class: 'full' }, [
+      'Название вопроса',
+      titleInput,
+      el('span', { class: 'otk-form-hint', text: 'Так вопрос будет выводиться в фильтрах и подборках аналитики. Например: «' + EXAMPLE_TITLE + '»' }),
+    ]));
+    formGrid.appendChild(el('label', { class: 'full' }, [
+      'Описание',
+      descInput,
+      el('span', { class: 'otk-form-hint', text: 'Так вопрос будет подписан в менеджере вопросов. ' + EXAMPLE_DESC }),
+    ]));
+    formGrid.appendChild(el('label', { class: 'full' }, ['Тип ответа', typeSel,
+      el('span', { class: 'otk-form-hint', text: 'Как ИИ отвечает на вопрос: «да или нет», выбирает один из ваших вариантов или ставит градацию по шкале.' })]));
+    formGrid.appendChild(el('label', { class: 'full' }, ['Вопрос', qText,
+      el('span', { class: 'otk-form-hint', text: 'Сам вопрос — его ИИ задаст к каждому отзыву. Например: «' + EXAMPLE_QUESTION + '»' })]));
+    formGrid.appendChild(critWrap);
+
+    // --- «Дополнительно»: для опытных, по умолчанию свёрнуто ---
+    var adv = el('details', { class: 'otk-qadv', style: 'margin-top:6px' });
+    adv.appendChild(el('summary', { text: 'Дополнительно — ключ, тонкая настройка, доп. метки' }));
+    var advGrid = el('div', { class: 'otk-form-grid' });
+    advGrid.appendChild(el('label', {}, ['Ключ (slug)', keyInput, el('span', { class: 'otk-form-hint', text: 'Технический идентификатор для API и агента; собирается из названия, после создания не меняется.' })]));
+    advGrid.appendChild(el('label', {}, ['Порог уверенности', confInput, el('span', { class: 'otk-form-hint', text: 'Отзывы, где модель менее уверена, попадают в «На проверку».' })]));
     // тумблер «Активен»: визуальный переключатель + подпись под положением
     var activeTrack = el('span', { class: 'otk-switch__track' });
     var activeSwitch = el('span', { class: 'otk-switch otk-switch--form' }, [activeTrack, activeCb, ' Активен']);
@@ -2279,11 +2569,20 @@
       activeSwitch.setAttribute('aria-checked', activeCb.checked ? 'true' : 'false');
       drawActiveState();
     });
-    formGrid.appendChild(el('label', { class: 'full' }, [
-      'Вопрос активен',
-      activeSwitch,
-      activeState,
-    ]));
+    advGrid.appendChild(el('label', { class: 'full' }, ['Вопрос активен', activeSwitch, activeState]));
+    adv.appendChild(advGrid);
+    adv.appendChild(relFilterWrap);
+    adv.appendChild(el('h4', { text: 'Дополнительные метки', style: 'margin:12px 0 2px' }));
+    adv.appendChild(el('div', { class: 'otk-form-hint', style: 'margin-bottom:8px', text: 'Вдобавок к вопросу можно собирать «серьёзность» (насколько проблема тяжёлая), «тональность» (окраска отзыва) или «какая функция затронута».' }));
+    adv.appendChild(othersHost);
+    adv.appendChild(addHost);
+    // на правке раскрываем, если уже заполнено нестандартное
+    adv.open = !isNew && (
+      order.length > 0
+      || (typeof q.min_confidence === 'number' && q.min_confidence !== 0.6)
+      || !q.active
+      || !!(relevant && relevant.criteria_json)
+    );
 
     modal.appendChild(el('h3', { text: isNew ? 'Новый вопрос' : 'Правка: ' + q.title }));
     if (!isNew) {
@@ -2291,16 +2590,23 @@
         class: 'otk-form-hint',
         text: q.layer === 'base'
           ? 'Базовый (общий для всех приложений) вопрос. Правка текста повлияет на разметку всего корпуса — не правьте без необходимости.'
-          : 'Пользовательский вопрос.',
+          : 'Пользовательский вопрос — виден в фильтрах, подборках и аналитике.',
       }));
     }
     modal.appendChild(formGrid);
-    modal.appendChild(el('h4', { text: 'Метки — что именно спрашиваем у модели', style: 'margin:14px 0 8px' }));
-    modal.appendChild(itemsHost);
     modal.appendChild(el('div', { class: 'otk-card-hint', style: 'margin:10px 0 0' }, [estNote]));
+    modal.appendChild(adv);
     modal.appendChild(actions);
+    modal.appendChild(valNote);
     modal.appendChild(modalNote);
     document.body.appendChild(backdrop);
+    bindCrit();
+    initCrit = critInput.value;
+    if (isNew && titleInput.value.trim()) syncKey();
+    drawCritWrap();
+    drawActiveState();
+    renderAdvanced();
+    validate();
     titleInput.focus();
   }
 

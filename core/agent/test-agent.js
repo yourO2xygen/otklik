@@ -337,6 +337,12 @@ function seedFixture() {
   section('мутации: постановка джоб разметки/прогона + run_queued_jobs');
   const job = a.enqueue_profile_job({ questions: ['sentiment'] });
   check('enqueue_profile_job -> queued', job.type === 'profile' && job.status === 'queued');
+  // охват разметки: app → payload.app_key (null/без app = все приложения)
+  const jobApp = a.enqueue_profile_job({ questions: ['sentiment'], app: 'app-x' });
+  const plApp = JSON.parse(jobApp.payload_json || '{}');
+  check('enqueue_profile_job: app → payload.app_key', plApp.app_key === 'app-x');
+  db.prepare("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ?")
+    .run(new Date().toISOString(), jobApp.id); // отменяем — очередь ниже ждёт done=2
   const sJob = a.enqueue_selection_run({ id: sel.id, skip_quotes: true });
   check('enqueue_selection_run -> queued', sJob.type === 'selection_run' && sJob.status === 'queued');
   const { stats } = await a.run_queued_jobs();

@@ -676,22 +676,39 @@ async function route(method, pathname, sp, req, res) {
   // Оценка цены переразметки ДО сохранения правки (модалка вопроса).
   if (method === 'POST' && pathname === '/api/questions/estimate') {
     const body = await readJSONBody(req);
+    // Охват разметки по конкретному приложению: опциональный app_key —
+    // строковый ключ из apps (null/undefined/'' = все приложения).
+    const rawAppKey = body.app_key;
+    let appKey; // undefined = все приложения
+    if (rawAppKey === null || rawAppKey === undefined || rawAppKey === '') {
+      appKey = undefined;
+    } else if (typeof rawAppKey !== 'string') {
+      return [400, { error: 'app_key должен быть строкой (ключ приложения) или null' }];
+    } else {
+      appKey = rawAppKey.trim() || undefined;
+    }
+    if (appKey !== undefined && !appsDb.getApp(db, appKey)) {
+      return [404, { error: `приложение «${appKey}» не найдено` }];
+    }
     // Пакетный режим (P1.7): {question_ids: [1,2,…]} — цена разметки нескольких
     // вопросов сразу («только новые»: джоба закрывает только дыры).
     if (Array.isArray(body.question_ids) && body.question_ids.length) {
       const ids = body.question_ids.map(Number).filter(Number.isInteger);
-      const est = annotateRegister.estimate(db, { question_ids: ids });
+      const est = annotateRegister.estimate(db, { question_ids: ids, app_key: appKey });
       return { ...est, known: true, est_seconds: Math.round(est.batches * 2) };
     }
     const existing = body.key ? questionsDb.getQuestionWithItems(db, body.key) : null;
     if (existing) {
       // правка/пере-разметка существующего: дыры = отзывы без аннотаций
       // текущей версии именно этого вопроса
-      const est = annotateRegister.estimate(db, { question_ids: [existing.id] });
+      const est = annotateRegister.estimate(db, { question_ids: [existing.id], app_key: appKey });
       return { ...est, known: true, est_seconds: Math.round(est.batches * 2) };
     }
-    // НОВЫЙ вопрос: размечать придётся весь корпус
-    const reviews = db.prepare('SELECT COUNT(*) AS n FROM reviews').get().n;
+    // НОВЫЙ вопрос: размечать придётся весь корпус (либо только выбранное
+    // приложение, если указан app_key)
+    const reviews = appKey
+      ? db.prepare('SELECT COUNT(*) AS n FROM reviews WHERE app_key = ?').get(appKey).n
+      : db.prepare('SELECT COUNT(*) AS n FROM reviews').get().n;
     const batches = Math.ceil(reviews / 20);
     return { known: false, reviews, items: 1, requests: reviews, requestsPerReview: 1, batches, est_seconds: Math.round(batches * 2) };
   }
