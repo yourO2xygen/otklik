@@ -26,7 +26,6 @@ Python-библиотеки (`python/otklik`): то же удобство, но 
 | `ops.js` | операции: `sync/profile/search_app/add_app/import_reviews`, отчёты/CSV, gold, постановка джоб, `dashboard_up/down`, `token_set` |
 | `pack.js` | `analysis_pack` — готовый пакет для ответа (покрытие, темы, цитаты) |
 | `templates.js` | каталог шапок `templates/*.md` (тела не читаются) |
-| `test-agent.js` | офлайн-тесты (временная БД; `--real` — чтение живой БД read-only) |
 
 ## Подключение
 
@@ -45,6 +44,7 @@ Env: `OTKLIK_ROOT` (корень скилла), `OTKLIK_DB` (путь к БД).
 
 Семантика — ядро `core/` (актуальные аннотации, «тема сработала», бакеты):
 при изменении QueryApi или схемы править зеркала здесь и прогонять
-`node core/agent/test-agent.js`.
+локальный тест `core/agent/test-agent.js` (офлайн, временная БД;
+`--real` — чтение живой БД read-only; в репозиторий не входит).
 
 Требования: Node ≥ 22.5 (только stdlib, CommonJS, без npm).

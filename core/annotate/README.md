@@ -19,9 +19,11 @@
 - `quotes.js` — `extractQuotes`: цитаты через deepseek, валидация
   «нормализованная подстрока body», ретрай, фоллбэк «весь текст»;
 - `needs-human.js` — очередь `needs_human` (confidence < min_confidence
-  вопроса);
-- `test-annotate.js` — живой смоук-тест:
-  `ELIZA_API_TOKEN=… node core/annotate/test-annotate.js`.
+  вопроса).
+
+Тест `test-annotate.js` (живой смоук:
+`ELIZA_API_TOKEN=… node core/annotate/test-annotate.js`) — локальный,
+в репозиторий не входит.
 
 Данные читает/пишет через `../db` (questions, annotations, quotes, reviews).
 Гигиена: `author` не уходит в промпты; числа/статистику LLM не считает.

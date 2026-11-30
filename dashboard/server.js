@@ -89,7 +89,7 @@ capabilitiesDb.seedSourceCapabilities(db);
 // воскресали бы после каждого рестарта (seedBaseQuestions insert-only:
 // отсутствующий ключ создаёт заново). Список base-вопросов в
 // core/annotate/base-questions.js сохранён — на нём работают офлайн-тесты
-// (core/db, core/query, dashboard/test-server.js) как на фикстурах.
+// (core/db, core/query, dashboard — локальные test-*.js) как на фикстурах.
 
 // Один реестр обработчиков для раннера: sync, profile, selection_run, report.
 const handlers = {

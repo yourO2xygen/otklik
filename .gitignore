@@ -14,6 +14,16 @@ screenshots/
 reviews.db-shm
 reviews.db-wal
 
+# Runtime-артефакты отчётов — не в репозиторий
+reports/
+# Тесты — локальные, не часть дистрибутива
+test-*.js
+# Локальные dev-артефакты (исторический план и умерший zip-путь сборки)
+PLAN.md
+build-dist.sh
+build-zip.js
+dashboard/standalone/
+
 # Сборки
 otklik-*.zip
 # Полные архивы с live-БД — только локальные артефакты, никогда в git

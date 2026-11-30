@@ -18,8 +18,9 @@
   для чекпоинт-логики (`getMissingProfiles`);
 - `quotes.js` — цитаты с валидацией подстроки (`saveQuotes`, `getQuotes`);
 - `gold.js` — gold-метки и per-question precision;
-- `selections.js`, `runs.js` — подборки, прогоны, diff прогонов;
-- `test-db.js` — smoke-тест (`node core/db/test-db.js`).
+- `selections.js`, `runs.js` — подборки, прогоны, diff прогонов.
+
+Тест `test-db.js` (smoke) — локальный, в репозиторий не входит.
 
 Все функции принимают `db` первым аргументом (результат `openDb`). Писатель —
 один процесс (сервер либо CLI); вложенные транзакции запрещены.

@@ -156,6 +156,6 @@ module.exports = {
   status: 'ok',
   label: 'Google Play (batchexecute oCPfdb)',
   fetchNew,
-  fetchPage, // для живой диагностики (test-sources / разведка)
+  fetchPage, // для живой диагностики (смоук синка / разведка)
   mapReview,
 };

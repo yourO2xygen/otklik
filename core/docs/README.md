@@ -15,6 +15,6 @@ dedup/provenance; `platon-integration.md` — встраивание дашбо�
 (iTunes Search API / GP batchexecute+фоллбэки / RuStore suggests),
 формат кандидатов, ограничения.
 
-Остальные наполняются на этапах 1–5 (см. `../../PLAN.md`, §4 и §13). Здесь же
-будет лежать отчёт разведки RuStore (перенести из `/tmp/opencode/rustore/`
+Остальные наполняются на этапах 1–5 исторического плана v0.1 (журнал —
+PLAN.md, локальный). Здесь же будет лежать отчёт разведки RuStore (перенести из `/tmp/opencode/rustore/`
 на этапе 1).

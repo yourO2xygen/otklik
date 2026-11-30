@@ -26,7 +26,7 @@ rating-vs-text (noul). Из живой БД этот набор v1 удалён 
 (30.11.2026), сид при старте сервера отключён: `BASE_QUESTIONS` +
 идемпотентный `seedBaseQuestions` в `core/annotate/base-questions.js` теперь
 работают как фикстуры офлайн-тестов (core/db, core/query, core/annotate,
-dashboard/test-server.js) и сид пустой БД дистрибутива. Актуальные вопросы
+dashboard — локальные `test-*.js`) и сид пустой БД дистрибутива. Актуальные вопросы
 живой БД — 22 калиброванных вопроса с `layer='user'` (мета-интенты, домены,
 sentiment, severity, rating-vs-text, `trudnosti-vkhoda-…`).
 

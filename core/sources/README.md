@@ -31,11 +31,11 @@ CLI-скрипты (запуск из корня проекта):
 
 ```
 node core/sources/seed-apps.js                 # сид приложений (+capabilities)
-node core/sources/test-sources.js              # живой smoke: Яндекс Музыка × 3 стора
-                                               # (по умолчанию БД временная в /tmp/opencode;
-                                               #  живая reviews.db — только --db ПУТЬ [--i-know])
 node core/sources/sync-all.js [--app k] [--pages N] [--store s] [--adapter a] [--deep]
 ```
+
+Смоук синка (`test-sources.js`: Яндекс Музыка × 3 стора) — локальный тест,
+в репозиторий не входит.
 
 Контракт адаптера и канонического отзыва — комментарий в `adapter.js`.
 Возможности полей (provenance) — не в коде, а в БД: `source_capabilities`

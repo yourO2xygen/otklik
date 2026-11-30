@@ -1,8 +1,9 @@
 # Архитектура «Отклика»
 
 Обзор для нового разработчика: слои, модули, потоки данных, схема БД, ключевые
-решения. Детали — по ссылкам на README модулей и соседние доки; источники
-принятых решений — PLAN.md (§2 журнал, §3 архитектура, §7–§9 слои).
+решения. Детали — по ссылкам на README модулей и соседние доки; исторический
+журнал и протокол принятых решений — PLAN.md (локальный, §2 журнал, §3
+архитектура, §7–§9 слои).
 
 ## Птичий взгляд
 
@@ -43,8 +44,7 @@ report (md/csv: числа — SQL, текст — report-модель)
 | `core/jobs` | исполнитель джоб | `runner.runPendingJobs(db, handlers, {once})`, `jobCtx.setProgress/finish` |
 | `core/query` | аналитика (только SQL считает числа) | `createQueryApi(db)`: `getReviews/getCoverage/getTopicStats/getTimeseries/compareApps`; `selection.js`: `createSelection/previewSelection/runSelection/diffRuns` |
 | `core/report` | отчёты | `report.buildReport(db, run_id, {withLLM, compare_run_id})`, `exportCSV/exportCSVReviews` |
-| `dashboard/page` | page-module дашборда (дизайн Платона) | `mount(rootEl, api)` — одна кодовая база для embedded и standalone |
-| `dashboard/standalone` | мини-шелл Платона (рабочий режим) | монтирует `../page/`; сервер — `dashboard/server.js` |
+| `dashboard/page` | page-module дашборда (дизайн Платона) | `mount(rootEl, api)` |
 | `dashboard/ctl.js` | жизненный цикл сервера дашборда | `serverInfo/findServerUrl/startServer/stopServer` (pid-файл, URL из лога, spawn, POST /shutdown) — те же функции зовёт `cli.js` для `up/down` |
 | `core/agent` | Node-библиотека скилла (замена python/otklik) | `createAgent(db)`, `snapshot/brief`, мутации (`sync/profile/search_app/add_app/…`), gold (`gold_status/gold_sample/gold_import`); карта API — `core/agent/README.md` и `index.js` |
 | `cli.js` | команды агента: `status/icons/sync/profile/search/add-app/state/import-reviews/selection/gold/report/export/export-reviews/jobs/token/doctor/up/down(shutdown)` | `up/down` — через `dashboard/ctl.js`, см. PLAN §11 |

@@ -10,9 +10,10 @@
 - `addApp.js` — `addAppFromCatalog(db, {name, ids, icon_url, developer})` —
   `apps` + `app_store_ids` через core/db, `app_key = slug(name)`;
 - `resolve.js` — `resolveByName(query)` — поиск + группировка «похоже одно
-  приложение» по нормализованному имени (guess, НЕ авто-склейка);
-- `test-catalog.js` — живой smoke-тест: `node core/catalog/test-catalog.js`
-  (БД — временная в /tmp/opencode, reviews.db не трогает).
+  приложение» по нормализованному имени (guess, НЕ авто-склейка).
+
+Тест `test-catalog.js` (живой smoke, БД — временная в /tmp/opencode,
+reviews.db не трогает) — локальный, в репозиторий не входит.
 
 Как устроен каждый стор, маппинги полей, ограничения и формат кандидатов —
 `../docs/catalog.md`.

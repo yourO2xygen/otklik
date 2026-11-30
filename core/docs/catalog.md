@@ -10,8 +10,9 @@ CommonJS, без ключей и внешних зависимостей.
   плюс отдельные `searchAppStore` / `searchGooglePlay` / `searchRuStore`;
 - `gp-template.js` — шаблон payload batchexecute-поиска Google Play (снят с живой страницы);
 - `addApp.js` — `addAppFromCatalog(db, {...})` — фиксация выбора пользователя в БД;
-- `resolve.js` — `resolveByName(query)` — поиск + группировка-догадка для агента;
-- `test-catalog.js` — живой smoke-тест (`node core/catalog/test-catalog.js`).
+- `resolve.js` — `resolveByName(query)` — поиск + группировка-догадка для агента.
+
+Тест `test-catalog.js` (живой smoke) — локальный, в репозиторий не входит.
 
 ## Как устроен поиск по каждому стору
 
