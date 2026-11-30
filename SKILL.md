@@ -1,6 +1,6 @@
 ---
 name: otklik
-description: Отзывы мобильных приложений из App Store, Google Play и RuStore — сбор, LLM-разметка по вопросам, темы, подборки, отчёты и локальный дашборд. Использовать когда пользователь говорит «давай посмотрим отзывы», «что пишут пользователи», «оценки из сторов», «разбери отзывы приложения», «жалобы пользователей», «как рейтинг после релиза». Работа через Python-библиотеку otklik (один скрипт агента вместо кучи вызовов), CLI — фоллбэк. Не для: разбора произвольных файлов с отзывами (не из сторов), real-time мониторинга, ответов на отзывы в сторах.
+description: Отзывы мобильных приложений из App Store, Google Play и RuStore — сбор, LLM-разметка по вопросам, темы, подборки, отчёты и локальный дашборд. Использовать когда пользователь говорит «давай посмотрим отзывы», «что пишут пользователи», «оценки из сторов», «разбери отзывы приложения», «жалобы пользователей», «как рейтинг после релиза». Работа через Node-библиотеку core/agent (один скрипт агента вместо кучи вызовов), CLI — фоллбэк. Не для: разбора произвольных файлов с отзывами (не из сторов), real-time мониторинга, ответов на отзывы в сторах.
 license: Proprietary
 ---
 
@@ -10,33 +10,52 @@ license: Proprietary
 анализа отзывов мобильных приложений из App Store, Google Play и RuStore.
 
 Конвейер: сбор отзывов из сторов → профилирование каждого отзыва быстрой моделью
-(jev, 22 базовых вопроса: интенты, домены, sentiment, severity) → точечные
-дословные цитаты и текст отчётов (deepseek) → сохранённые подборки с
-версионированными правилами отбора → повторные прогоны с диффом
-«повторяющиеся vs новые темы». Числа всегда считает SQL; LLM только размечает
-и интерпретирует готовые агрегаты.
+(jev, 22 вопроса калиброванной онтологии: интенты, домены, sentiment, severity,
+rating-vs-text) → точечные дословные цитаты и текст отчётов (deepseek) →
+сохранённые подборки с версионированными правилами отбора → повторные прогоны
+с диффом «повторяющиеся vs новые темы». Числа всегда считает SQL; LLM только
+размечает и интерпретирует готовые агрегаты.
 
-## Как работать: Python-библиотека, а не куча вызовов
+## Как работать: Node-библиотека core/agent, а не куча вызовов
 
-Вся работа агента — через Python-библиотеку `otklik` (`python/otklik/`):
+Вся работа агента — через Node-библиотеку `core/agent`:
 агент пишет **один скрипт в нужном порядке** и получает готовый результат.
-Чтение и числа — прямо из SQLite (`sqlite3`, без парсинга stdout); мутации
-(сбор, LLM-разметка, цитаты, отчёты) — синхронный вызов `node cli.js` под
-капотом; факты после мутаций — снова из БД. Несколько скриптов за задачу —
-нормально: долгие операции (sync/profile/run) лучше держать отдельным
-скриптом, чтобы не терять сделанное при таймауте.
+Чтение и числа — прямо из SQLite (`node:sqlite`, без парсинга stdout); мутации
+(сбор, LLM-разметка, цитаты, отчёты) — прямые вызовы ядра `core/` под капотом
+(те же модули, что использует `node cli.js`, — без дублей); факты после
+мутаций — снова из БД. Мутации асинхронны — в скрипте нужен `await`.
+Несколько скриптов за задачу — нормально: долгие операции (sync/profile/run)
+лучше держать отдельным скриптом, чтобы не терять сделанное при таймауте.
 
 Подключение (SKILL_ROOT — заглушка; подставь фактический каталог этого SKILL.md):
 
-```python
-import sys; sys.path.insert(0, SKILL_ROOT + "/python")
-import otklik as otk
+```js
+const otk = require(SKILL_ROOT + '/core/agent');
 ```
 
-Полная карта API, сигнатуры и формы результатов — **`python/README.md` → «API-справочник»**.
-Читай справочник, а не исходники `python/otklik/` — там всё, что нужно для написания
-скрипта: сигнатуры, ключи ответов, формы результатов. Node ≥ 22.5, Python ≥ 3.8
-(только stdlib). CLI (`node cli.js <команда>`) остаётся фоллбэком и для ручной проверки.
+Без настройки: корень скилла и БД библиотека находит сама (env `OTKLIK_ROOT` /
+`OTKLIK_DB` — при нужде). Для копии БД или тестов: `otk.connect(path)`,
+`otk.set_db(db)`, `otk.createAgent(db)`; каждая функция принимает опциональный
+`db` в опциях.
+
+Полная карта API, опции вызовов и формы результатов — **`core/agent/README.md`**
+и комментарии в **`core/agent/index.js`**: там всё, что нужно для написания
+скрипта. Node ≥ 22.5 (только stdlib, без npm). CLI (`node cli.js <команда>`)
+остаётся фоллбэком и для ручной проверки.
+
+Скелет скрипта (мутации — внутри async-обёртки, чтение — синхронно):
+
+```js
+const otk = require(SKILL_ROOT + '/core/agent');
+
+const s = otk.snapshot();          // чтение: без await
+console.log(otk.brief(s));
+
+(async () => {                     // мутации: async — нужен await
+  await otk.sync({ all_apps: true, pages: 4 });
+  await otk.profile();             // нужен токен LLM
+})();
+```
 
 ## Семантика правил (шпаргалка — чтобы не сверяться с кодом)
 
@@ -50,7 +69,7 @@ import otklik as otk
   вопросу сработал критерий — `match='all'` (И, по умолчанию) или `match='any'` (ИЛИ).
 - **Даты**: «YYYY-MM-DD» в фильтрах автоматически разворачивается в начало/конец суток.
 - **Ручной SQL**: по `annotations` всегда фильтруй `a.text_hash = r.text_hash`
-  (иначе считаешь устаревшие аннотации); для сырых запросов есть `otk.q/one/scalar(con, sql, ...)`.
+  (иначе считаешь устаревшие аннотации); для сырых запросов есть `otk.q/one/scalar(db, sql, ...)`.
 
 ## НАЧНИ С ЭТОГО: состояние базы
 
@@ -58,43 +77,43 @@ import otklik as otk
 «какие приложения есть, что скачано, какие вопросы, что размечено»:
 
 ```bash
-python3 SKILL_ROOT/python/state.py          # краткая сводка + полный JSON
+node -e "const otk = require('SKILL_ROOT/core/agent'); const s = otk.snapshot(); console.log(otk.brief(s)); otk.pp(s)"
 ```
 
 или из скрипта с библиотекой:
 
-```python
-s = otk.snapshot()      # приложения×сторы, количество отзывов, период,
-otk.pp(s)               # watermark/свежесть синков, все вопросы с критериями
-print(otk.brief(s))     # и покрытием разметки, gold, needs_human, подборки,
-                        # прогоны, джобы, здоровье источников, сервер, токен
+```js
+const s = otk.snapshot();      // приложения×сторы, количество отзывов, период,
+otk.pp(s);                     // watermark/свежесть синков, все вопросы с критериями
+console.log(otk.brief(s));     // и покрытием разметки, gold, needs_human, подборки,
+                               // прогоны, джобы, здоровье источников, сервер, токен
 ```
 
 Из `s` бери справочники для компиляции вопросов пользователя:
-- `s['apps']` — подключённые приложения (`app_key`) и их сторы;
-- `s['questions']` — вопросы разметки: `key`, `layer`, `items[].jev_type`,
+- `s.apps` — подключённые приложения (`app_key`) и их сторы;
+- `s.questions` — вопросы разметки: `key`, `layer`, `items[].jev_type`,
   `items[].values` (варианты choice), `items[].score_levels` (уровни score),
-  покрытие `annotated/of`, статус разметки. Ключи для фильтров (`questions=`,
-  `question_ids=`) — **только отсюда**: после калибровок в живой БД активные
+  покрытие `annotated/of`, статус разметки. Ключи для фильтров (`questions`,
+  `question_ids`) — **только отсюда**: после калибровок в живой БД активные
   вопросы носят суффиксы `-v2`/`-v3` (`domain-auth-v2`, `intent-bug-v2`),
   поэтому примеры сценариев ниже с базовыми ключами в живой БД дадут
   «не найдены вопросы» — подставляй фактические ключи из снапшота;
-- `s['totals']` — сколько отзывов/цитат/подборок/прогонов, где дыры разметки.
+- `s.totals` — сколько отзывов/цитат/подборок/прогонов, где дыры разметки.
 
-Снапшот занимает секунды и не требует токена. Полные 22 базовых вопроса:
-интенты (`intent-bug`, `intent-feature-request`, `intent-praise`,
-`intent-question`, `intent-comparison`, `intent-meta`, `intent-non-review`),
-домены (`domain-auth`, `domain-payments`, `domain-performance`,
-`domain-crash-stability`, `domain-ui-ux`, `domain-notifications`,
-`domain-data-sync`, `domain-battery`, `domain-network`, `domain-content`,
-`domain-privacy`, `domain-onboarding`), плюс `sentiment` (choice),
-`severity` (score), `rating-vs-text`.
+Снапшот занимает секунды и не требует токена. Живой набор вопросов — всегда
+из `s.questions`: в текущей БД это 22 калиброванных вопроса с суффиксами
+`-v2`/`-v3` (7 интентов, 11 доменов, `sentiment` (choice), `severity` (score),
+`rating-vs-text`, плюс `trudnosti-vkhoda-…` — все layer='user'). Исходный
+«базовый» набор (22 ключа `intent-*`/`domain-*`/`sentiment`/`severity`/
+`rating-vs-text`, вкл. `domain-onboarding`) остался только в фикстурах
+`core/annotate/base-questions.js` (офлайн-тесты и сид пустой БД дистрибутива) —
+на живую БД он не влияет.
 
 ## Токен LLM
 
 Нужен только для разметки/цитат/выводов; sync и все чтения работают без него.
 Каскад: env `ELIZA_API_TOKEN` → env `ELIZA_TOKEN` (Платон) → `.env` пакета →
-автопоиск в `opencode.json`. Проверка: `s['token']` из снапшота или
+автопоиск в `opencode.json`. Проверка: `s.token` из снапшота или
 `node cli.js token`. Если не найден — **один раз спроси пользователя**
 (токен вида `y1__…`) и сохрани: `otk.token_set(ТОКЕН)` (пишет .env, права 600).
 Хардкодить токен нельзя.
@@ -113,8 +132,8 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
 - **Переводи жаргон:** noul → «модель уверена, что отзыв об этом, на 73%»;
   конфиденс → «уверенность разметки»; gold → «ручная проверка точности»;
   джоба → «задача (в очереди / выполняется, №15)».
-- **Перед долгим шагом — объём и время** (оценка: `profile(dry_run=True)`,
-  `sync(dry_run=True)`): «разметка ~4 300 отзывов, минут 10–15». Заметный
+- **Перед долгим шагом — объём и время** (оценка: `profile({ dry_run: true })`,
+  `sync({ dry_run: true })`): «разметка ~4 300 отзывов, минут 10–15». Заметный
   объём — запускай только после «ок» пользователя.
 
 ### Первый контакт
@@ -137,15 +156,15 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
   База одна: подборка из чата видна на дашборде и наоборот.
   Затем выбор — вопросом с чекбоксами: «1. Продолжить в чате» /
   «2. Открыть дашборд».
-- **База пустая** (`s['apps']` пуст): «Пока не подключено ни одного приложения.
+- **База пустая** (`s.apps` пуст): «Пока не подключено ни одного приложения.
   Могу добавить ваши приложения Яндекса готовым набором (11 штук) или найти
   конкретное по названию — сразу в App Store, Google Play и RuStore.
   Что анализируем?»
 - **Первый sync нового приложения — только с `pages`:** «Соберу ~4 страницы
   свежих отзывов; полную историю могу докачать отдельно — это тысячи отзывов».
 - **Выбор сделан:** «в чате» — работай по разделам ниже. «Открыть
-  дашборд» — если `s['server']['running']`, дай URL; иначе «Поднимаю
-  локальный дашборд» → `dashboard_up()` → URL. Пользователь попросил
+  дашборд» — если `s.server.running`, дай URL; иначе «Поднимаю
+  локальный дашборд» → `otk.dashboard_up()` → URL. Пользователь попросил
   дашборд сразу, без выбора — тот же путь, без вопросов.
 - **Гайд по дашборду — сразу после URL:** каждая вкладка с новой строки,
   в конце — что остаётся в чате. «Поднимаю дашборд… Готово: <URL> — всё
@@ -256,8 +275,8 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
   вопрос с взаимоисключающими причинами, чтобы точно разделить».
 - **Превью до прогона — всегда:** «Попало 37 отзывов (примеры…), за бортом
   осталось 12 (…) — глянь, не теряем ли нужное. Могу добавить/убрать
-  конкретный отзыв» → `preview_selection(id)`; правка —
-  `edit_selection(id, include=…, exclude=…)`.
+  конкретный отзыв» → `preview_selection({ id })`; правка —
+  `edit_selection({ id, include: [...], exclude: [...] })`.
 
 ### Подача результатов
 - **Каркас ответа — из `analysis_pack`:** покрытие (matched/scanned, режим,
@@ -268,8 +287,8 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
   Вывод — интерпретация готовых чисел: «боль №1 — оплаты: 18 из 96
   размеченных» — да; «примерно половина жаловалась» — нет.
 - **Diff:** «С прошлым прогоном: 112 тем повторяются (…), 9 новых (…),
-  5 ушли (…)» — из `diff_text`/`diff_counts`, не на глаз.
-- **Поле недоступно источнику — предупреди до среза** (см. `s['capabilities']`):
+  5 ушли (…)» — из `diff_runs`/`diff_counts`, не на глаз.
+- **Поле недоступно источнику — предупреди до среза** (см. `s.capabilities`):
   «Версии приложения в RuStore нет — разрез по версиям сделаю только по
   Google Play/App Store». Пустых срезов без объяснения не показывай.
 - **Финал — одна конкретная подсказка «что дальше»** (закрепить подборку и
@@ -277,19 +296,19 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
   из пяти опций.
 
 ### Когда что-то пошло не так
-- **Токен не найден (`s['token']`):** «Для разметки и цитат нужен токен
+- **Токен не найден (`s.token`):** «Для разметки и цитат нужен токен
   LLM-шлюза (вида y1__…). Пришли его один раз — сохраню и больше не спрошу»
   → `otk.token_set(...)`. Сбор и все чтения работают без него — скажи это.
 - **`matched == 0`:** не повторяй тот же фильтр вслепую: «Ничего не нашлось —
   критерии слишком узкие. Ослаблю до „хотя бы один вопрос“ (ИЛИ) / расширю
   период / уберу порог — покажу превью до прогона».
-- **Цитаты не сработали (`run["quotes_count"] == 0`):** «Этап цитат не прошёл
+- **Цитаты не сработали (`run.quotes_count === 0`):** «Этап цитат не прошёл
   (шлюз/токен) — вместо них дословные тексты отобранных отзывов» →
-  `run_reviews(run_id)`.
+  `run_reviews({ run_id })`.
 - **Дыры разметки под ответом:** «По sentiment за период разметки нет
   (0 из N) — сначала разметка: ~X отзывов, ~Y минут. Гоняем?» →
-  `profile(dry_run=True)` → объём → запуск.
-- **Источник `broken` (`s['source_health']`):** «Google Play сейчас не
+  `profile({ dry_run: true })` → объём → запуск.
+- **Источник `broken` (`s.source_health`):** «Google Play сейчас не
   отвечает (похоже, у них изменился формат страницы). Могу стянуть свежие
   отзывы вручную через браузер — несколько минут» → `core/docs/manual-import.md`.
 - **Период не покрыт:** «Данные есть только с 12 октября — июль не собран.
@@ -298,130 +317,138 @@ print(otk.brief(s))     # и покрытием разметки, gold, needs_hu
 ## Сценарии (скрипты агента)
 
 ### 0. Первый запуск (в базе нет приложений)
-```python
-cands = otk.search_app("Кинопоиск")               # кандидаты по трём сторам
-app = otk.add_app(name="Кинопоиск", gp="ru.kinopoisk",
-                  as_id="477718890", rustore="ru.kinopoisk")
-key = app["app"]["app_key"]                       # ключ из карточки в БД
-otk.sync(app=key, pages=4)                        # первый сбор (pages! без pages
-                                                  #  у нового приложения соберёт
-                                                  #  всю историю — тысячи отзывов)
-otk.profile()                                     # разметка (нужен токен)
+```js
+const cands = await otk.search_app({ query: 'Кинопоиск' });   // кандидаты по трём сторам
+const app = await otk.add_app({ name: 'Кинопоиск', gp: 'ru.kinopoisk',
+                                as_id: '477718890', rustore: 'ru.kinopoisk' });
+const key = app.app.app_key;             // ключ из карточки в БД
+await otk.sync({ app: key, pages: 4 });  // первый сбор (pages! без pages
+                                         //  у нового приложения соберёт
+                                         //  всю историю — тысячи отзывов)
+await otk.profile();                     // разметка (нужен токен)
 ```
 В RuStore приложения может не быть (404 — нормально). Дефолтный набор из 11
 приложений Яндекса можно засеять разом: `node core/sources/seed-apps.js`
-(затем `otk.sync(all_apps=True)` + `otk.profile()`).
+(затем `await otk.sync({ all_apps: true })` + `await otk.profile()`).
 
 ### 1. Обновить данные регулярного среза (отдельный скрипт — долгие операции)
-```python
-otk.sync(all_apps=True, pages=4)      # инкрементально (watermark); dry_run=True — план
-otk.profile()                         # «закрыть дыры»; idempotent — безопасно повторять
-# точечно: otk.profile(questions=["domain-auth"], app="yandex-mail")
-# coverage по вопросам, по приложениям: otk.question_coverage("intent-bug") -> rows[{app_key, of, annotated, missing}]
+```js
+await otk.sync({ all_apps: true, pages: 4 });  // инкрементально (watermark); dry_run: true — план
+await otk.profile();                          // «закрыть дыры»; идемпотентно — безопасно повторять
+// точечно: await otk.profile({ questions: ['domain-auth'], app: 'yandex-mail' })
+// coverage по вопросам, по приложениям: otk.question_coverage({ question: 'intent-bug' }) -> rows[{app_key, of, annotated, missing}]
 ```
 
 ### 2. Ответить на вопрос продукту («жалобы на вход после смены телефона»)
-```python
-s = otk.snapshot()
-# 1) скомпилируй вопрос: приложения + вопросы разметки + период + фильтры
-sel = otk.create_selection(
-    name="Вход после смены телефона",
-    question="На что жалуются при входе после смены телефона?",
-    apps=["yandex-mail", "yandex-music"],
-    questions=["domain-auth"],            # ключ из s['questions']! в живой БД —
-                                          # domain-auth-v2; синонимы не нужны:
-                                          # ловит «код не приходит»
-    date_from="2026-11-01", date_to="2026-11-28",
-    match="all",                          # И; 'any' — ИЛИ (хотя бы один вопрос)
-)
-# 2) превью ДО прогона — покажи пользователю «попал / за бортом»
-print(otk.preview_selection(sel["id"]))
-# 3) правка отбора на примере: include/exclude конкретных отзывов
-#    otk.edit_selection(sel["id"], include=[15786], exclude=[14991])
-# 4) прогон + готовый пакет (цитаты — deepseek, нужен токен)
-run = otk.run_selection(sel["id"])
-pack = otk.analysis_pack(run["run_id"], themes_text=True)
-otk.pp(pack)   # покрытие matched/scanned, по-приложению, темы,
-               # distribution + сентимент по вопросам, цитаты + ссылки
+```js
+const s = otk.snapshot();
+// 1) скомпилируй вопрос: приложения + вопросы разметки + период + фильтры
+const sel = otk.create_selection({
+    name: 'Вход после смены телефона',
+    question: 'На что жалуются при входе после смены телефона?',
+    apps: ['yandex-mail', 'yandex-music'],
+    questions: ['domain-auth'],          // ключ из s.questions! в живой БД —
+                                         // domain-auth-v2; синонимы не нужны:
+                                         // ловит «код не приходит»
+    date_from: '2026-11-01', date_to: '2026-11-28',
+    match: 'all',                        // И; 'any' — ИЛИ (хотя бы один вопрос)
+});
+// 2) превью ДО прогона — структура «попал / за бортом» с why-строками
+otk.pp(otk.preview_selection({ id: sel.id }));
+// 3) правка отбора на примере: include/exclude конкретных отзывов
+//    otk.edit_selection({ id: sel.id, include: [15786], exclude: [14991] })
+// 4) прогон + готовый пакет (цитаты — deepseek, нужен токен)
+const run = await otk.run_selection({ id: sel.id });
+const pack = otk.analysis_pack({ run_id: run.run_id, themes_text: true });
+otk.pp(pack);   // покрытие matched/scanned, по-приложению, темы,
+                // distribution + сентимент по вопросам, цитаты + ссылки
 ```
-Дополнительно: `otk.build_report(run["run_id"], with_llm=True)` — md-отчёт
-(«Выводы» пишет deepseek по готовым числам SQL), `otk.export_csv(run["run_id"])` —
-CSV. Форма отчёта: Покрытие (matched/scanned, gold-precision) → Темы по
-приложениям → Сегменты (месяцы/сторы/версии) → Топ-цитаты со ссылками →
-[Повторяющиеся vs новые — при compare=] → Выводы. Числа для ответа — только
-из `pack`/QueryApi; проценты агент из головы не считает.
+Дополнительно: `await otk.build_report({ run_id: run.run_id, with_llm: true })` —
+md-отчёт («Выводы» пишет deepseek по готовым числам SQL; возвращает
+`{ path, report, markdown }` и пишет файл через saveReport),
+`otk.export_csv({ run_id: run.run_id })` — CSV. Форма отчёта: Покрытие
+(matched/scanned, gold-precision) → Темы по приложениям → Сегменты
+(месяцы/сторы/версии) → Топ-цитаты со ссылками → [Повторяющиеся vs новые —
+при compare=] → Выводы. Числа для ответа — только из `pack`/QueryApi;
+проценты агент из головы не считает.
 
-Примеры правил: серьёзные сбои — `questions=["intent-bug","severity"],
-scores={"severity": "major"}`; что хвалят — `questions=["sentiment","intent-praise"],
-values={"sentiment": ["positive"]}`; пожелания — `questions=["intent-feature-request"]`.
+Примеры правил: серьёзные сбои — `questions: ['intent-bug', 'severity'],
+scores: { severity: 'major' }`; что хвалят — `questions: ['sentiment', 'intent-praise'],
+values: { sentiment: ['positive'] }`; пожелания — `questions: ['intent-feature-request']`.
 
 ### 3. Повторить срез позже и сравнить (правила те же — ТЗ)
-```python
-otk.sync(all_apps=True, pages=4); otk.profile()      # свежие данные
-sel = otk.get_selection(1)                            # прошлые прогоны
-new = otk.run_selection(1)                            # новый прогон тем же правилом
-print(otk.diff_text(sel["runs"][0]["id"], new["run_id"]))  # повторяющиеся vs новые
-otk.pp(otk.diff_counts(sel["runs"][0]["id"], new["run_id"]))  # структура: both/onlyA/onlyB
-rep = otk.build_report(new["run_id"], with_llm=True, compare=sel["runs"][0]["id"])
+```js
+await otk.sync({ all_apps: true, pages: 4 });
+await otk.profile();                       // свежие данные
+const sel = otk.get_selection({ id: 1 });  // прошлые прогоны
+const old = sel.runs[0].id;
+const run = await otk.run_selection({ id: 1 });   // новый прогон тем же правилом
+otk.pp(otk.diff_runs({ run_a: old, run_b: run.run_id }));    // повторяющиеся vs новые: темы выросли/упали (структура)
+otk.pp(otk.diff_counts({ run_a: old, run_b: run.run_id }));  // структура: both/onlyA/onlyB
+const rep = await otk.build_report({ run_id: run.run_id, with_llm: true, compare: old });
 ```
 
 ### 4. Быстрый вопрос по данным без подборки
-```python
-otk.get_topic_stats(apps=[...], question_ids=["domain-auth"],
-                    date_from="2026-11-01", date_to="2026-11-28")
-otk.compare_apps(app_keys=[...], question_ids=["sentiment"])       # срез по приложениям
-otk.get_timeseries(app_keys=[...], question_id="severity", bucket="month")  # динамика
-otk.get_coverage(apps=[...], date_from=..., date_to=...)           # просмотрено/размечено
-otk.question_overview("domain-auth", apps=[...], date_from=..., date_to=...)  # сводка+примеры
+```js
+otk.get_topic_stats({ apps: [...], question_ids: ['domain-auth'],
+                      date_from: '2026-11-01', date_to: '2026-11-28' })
+otk.compare_apps({ app_keys: [...], question_ids: ['sentiment'] })      // срез по приложениям
+otk.get_timeseries({ app_keys: [...], question_id: 'severity', bucket: 'month' })  // динамика
+otk.get_coverage({ apps: [...], date_from: ..., date_to: ... })         // просмотрено/размечено
+otk.question_overview({ question: 'domain-auth', apps: [...],          // сводка+примеры
+                        date_from: ..., date_to: ... })
 ```
 
 ### 5. Качество разметки и докрутка вопроса
-```python
-otk.pp(otk.get_question_stats())   # annotated, needs_human, гистограмма confidence, gold
-print(otk.gold_status())           # точность по gold-эталону
-# низкий confidence/точность → уточни формулировку вопроса у пользователя;
-# правка вопроса — вкладка «Вопросы» дашборда или правка core/annotate/base-questions.js
-# (version+1 → переразметка только этого вопроса при следующем otk.profile())
+```js
+otk.pp(otk.get_question_stats());  // annotated, needs_human, гистограмма confidence, gold
+otk.pp(otk.gold_status());         // точность по gold-эталону (строки по вопросам)
+// низкий confidence/точность → уточни формулировку вопроса у пользователя;
+// правка вопроса — вкладка «Вопросы» дашборда или POST /api/questions
+// (upsert: правка контента → version+1 → переразметка только этого вопроса
+// при следующем profile(); переключатель активности /api/questions/:key/toggle
+// version НЕ поднимает). base-questions.js в живой БД не сидится — только
+// фикстуры офлайн-тестов и сид пустой БД дистрибутива.
 ```
-Gold-цикл: `otk.gold_sample(["sentiment","intent-bug"], per=50, out="g.tsv")` →
-пользователь размечает колонку value → `otk.gold_import("g.tsv")`.
+Gold-цикл: `otk.gold_sample({ questions: ['sentiment', 'intent-bug'], per: 50, out: 'g.tsv' })` →
+пользователь размечает колонку value → `otk.gold_import({ file: 'g.tsv' })`.
 
 ### 6. Поломка скрапа → ручное пополнение
-`s['source_health']` со статусом `broken` → предложи стянуть отзывы вручную
+`s.source_health` со статусом `broken` → предложи стянуть отзывы вручную
 через playwright по инструкции `core/docs/manual-import.md` и импортировать:
-`otk.import_reviews("staging.json", app="…", store="app_store")`.
-Частоты тем вручную — только через FTS (`q="код,не приходит"`), `LIKE` для
+`otk.import_reviews({ file: 'staging.json', app: '…', store: 'app_store' })`.
+Частоты тем вручную — только через FTS (`q: 'код,не приходит'`), `LIKE` для
 кириллицы регистрозависим и недосчитывает.
 
 ### 7. Дашборд для человека
-```python
-otk.dashboard_up()      # URL — в ответе s['server']['url'] из вывода/лога
-otk.dashboard_down()    # мягкая остановка
+```js
+await otk.dashboard_up();    // URL — в otk.server_status().url и .server.log
+await otk.dashboard_down();  // мягкая остановка
 ```
-Сервер один на БД: если `s['server']['running']` — просто дай URL.
+Сервер один на БД: если `s.server.running` — просто дай URL.
 Дашборд — чтение/фильтры/подборки; LLM со страницы не вызывается.
 
 ## Чек-лист до и после важного прогона
 
 До:
 
-1. `s = otk.snapshot()` — приложения подключены? токен найден (`s['token']`)?
-2. Период покрыт: `otk.get_coverage(apps, date_from, date_to)` — scanned > 0?
-3. Свежесть: `otk.sync(all_apps=True, dry_run=True)` — что донесёт sync.
-4. Дыры разметки: `s['totals']['annotation_gaps']` / `s['totals']['questions_gaps']`,
-   при дырах — `otk.profile()` (dry_run=True покажет объём).
-5. Поле для среза доступно источнику: capabilities в `s['capabilities']`
+1. `const s = otk.snapshot()` — приложения подключены? токен найден (`s.token`)?
+2. Период покрыт: `otk.get_coverage({ apps, date_from, date_to })` — scanned > 0?
+3. Свежесть: `await otk.sync({ all_apps: true, dry_run: true })` — что донесёт sync.
+4. Дыры разметки: `s.totals.annotation_gaps` / `s.totals.questions_gaps`,
+   при дырах — `otk.profile({ dry_run: true })` (покажет объём).
+5. Поле для среза доступно источнику: capabilities в `s.capabilities`
    (device недоступен везде, app_version есть только у GP/AS; RuStore — без version/title).
 
 После:
 
-1. `sync` → у сторов в свежем `s['apps']` `last_status` начинается с `'ok'`;
-   `error:*` — источник упал, детали в `s['source_health']`.
-2. `profile` → `r["coverage"]["gaps"] == 0` — дыр разметки не осталось.
-3. `run_selection` → `run["matched"] > 0`; ноль — область слишком узкая
-   (период/приложения/критерии): ослабь фильтры или `match='any'`, покажи превью.
-4. Цитаты: `run["quotes_count"] == 0` — этап цитат не сработал (шлюз/токен);
-   замени дословными цитатами из `otk.run_reviews(run["run_id"])`.
+1. `sync` → у сторов в свежем `s.apps` `last_status` начинается с `'ok'`;
+   `error:*` — источник упал, детали в `s.source_health`.
+2. `profile` → `res.coverage.gaps === 0` — дыр разметки не осталось.
+3. `run_selection` → `run.matched > 0`; ноль — область слишком узкая
+   (период/приложения/критерии): ослабь фильтры или `match: 'any'`, покажи превью.
+4. Цитаты: `run.quotes_count === 0` — этап цитат не сработал (шлюз/токен);
+   замени дословными цитатами из `otk.run_reviews({ run_id: run.run_id })`.
 
 ## Калибровка инструкций вопросов
 
@@ -463,7 +490,7 @@ otk.dashboard_down()    # мягкая остановка
 ## Ограничения и политика
 
 - Скрапинг — основной источник; официальные API — TBD-заглушки, добавляются
-  по надобности (core/docs/adding-source.md).
+  по надобности (контракт источников — `core/sources/README.md`).
 - Гигиена: `author` не возвращается библиотекой, не идёт в промпты, дашборд,
   отчёты и CSV.
 - Аннотация актуальна только при совпадении `text_hash` — изменившийся отзыв
@@ -475,15 +502,16 @@ otk.dashboard_down()    # мягкая остановка
 
 ## Документация (читай, когда…)
 
-- `python/README.md` — карта API библиотеки + семантика правил: перед первым
-  скриптом и при сомнениях в сигнатурах/формах результатов;
+- `core/agent/README.md` (+ комментарии в `core/agent/index.js`) — карта API
+  Node-библиотеки: перед первым скриптом и при сомнениях в опциях/формах
+  результатов;
 - `core/docs/models.md` — при ошибках шлюза LLM: 429, таймауты, фоллбэк jev→deepseek;
 - `core/docs/query-api.md` — для сложных срезов и ручного SQL поверх БД;
 - `core/docs/adding-question.md` — когда пользователь просит добавить/править свой вопрос;
 - `core/docs/endpoints.md` — при поломке скрапа (`schema_changed`) и вопросах «откуда данные»;
 - `core/docs/catalog.md` — если `search_app` не нашёл приложение;
 - `core/docs/manual-import.md` — при `broken`-источнике (сценарий 6);
-- `core/docs/architecture.md` — при доработке ядра (слои, схема из 19 таблиц);
+- `core/docs/architecture.md` — при доработке ядра (слои, схема из 20 таблиц + FTS5);
 - `core/docs/platon-integration.md` — при встраивании дашборда в Платон.
 - CLI-фоллбэк: `node cli.js help` (status, sync, profile, search, add-app,
   selection…, gold, report, export, jobs, token, doctor, up/down).

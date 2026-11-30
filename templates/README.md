@@ -9,7 +9,8 @@
 awk '/^---$/{f=!f; next} f{print FILENAME": "$0}' templates/*.md
 ```
 
-или из Python: `otk.templates()` — список шапок (тела не читаются).
+или из Node-скрипта: `otk.templates()` (require `core/agent`) — список шапок
+(тела не читаются).
 
 Формат шапки:
 

@@ -18,7 +18,7 @@
 - установщик Платона требует `manifest.json` в корне скилла (format
   `platon-skill`, name совпадает с frontmatter SKILL.md, version — с
   package.json; status не-draft, иначе запустится глубокая draft-валидация
-  с шаблонными секциями и python-тестами);
+  с шаблонными секциями и прогоном тестов);
 - после установки в Платоне нужен перезапуск OpenCode (restart_required);
 - `--sync-platon` пересинхронизирует пакет в `../platon/workspace/.opencode/skills/otklik`.
 
@@ -40,14 +40,17 @@
 
 Перед сдачей изменений прогонять: `node core/env/test-env.js`,
 `node core/query/test-query.js`, `node core/db/test-db.js`,
-`node dashboard/test-server.js`, а при правках python/ или SKILL.md —
-`python3 python/test_otklik.py` (Python-библиотека скилла: зеркала QueryApi,
-state, CLI-мост; `--real` добавит чтение реальной БД).
+`node dashboard/test-server.js`, а при правках core/agent/ или SKILL.md —
+`node core/agent/test-agent.js` (Node-библиотека скилла: зеркала QueryApi,
+state, мутации ядра; `--real` добавит чтение реальной БД read-only).
 
-## Python-библиотека (python/otklik)
+## Node-библиотека (core/agent)
 
-Агентский путь работы: один Python-скрипт через `otklik` (см. SKILL.md и
-python/README.md). Разделение: чтение/числа — sqlite3; мутации — синхронный
-мост к `node cli.js`; факты — из БД. Правила семантики (актуальные аннотации,
-questionHit, бакеты) продублированы из core/ — при изменении QueryApi или
-схемы синхронно править python/otklik/query.py и прогонять тесты.
+Агентский путь работы: один Node-скрипт через
+`require('<корень>/core/agent')` (см. SKILL.md и core/agent/README.md).
+Разделение: чтение/числа — SQL (обёртки над `core/query`, `core/db`);
+мутации — прямые вызовы ядра `core/` (те же модули, что зовёт `cli.js`);
+факты — из БД. Семантика правил (актуальные аннотации, questionHit,
+бакеты) живёт в ядре — зеркала больше не нужны; при изменении QueryApi
+или схемы править `core/agent/` и прогонять
+`node core/agent/test-agent.js`.

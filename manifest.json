@@ -3,11 +3,11 @@
   "format": "platon-skill",
   "name": "otklik",
   "title": "Отклик — анализ отзывов мобильных приложений",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "community",
   "maturity_level": "privileged",
   "owner": "gitgut",
-  "description": "Сбор отзывов из App Store, Google Play и RuStore → LLM-разметка по вопросам (интенты, домены, sentiment, severity) → темы, подборки, отчёты и локальный дашборд. Числа считает SQL; LLM только размечает и интерпретирует готовые агрегаты. Агент работает через Python-библиотеку (python/otklik): один скрипт вместо кучи вызовов; чтение и числа — из SQLite, мутации — синхронный мост к node cli.js. Токен LLM подтягивается сам из env Платона или opencode.json.",
+  "description": "Сбор отзывов из App Store, Google Play и RuStore → LLM-разметка по вопросам (интенты, домены, sentiment, severity) → темы, подборки, отчёты и локальный дашборд. Числа считает SQL; LLM только размечает и интерпретирует готовые агрегаты. Агент работает через Node-библиотеку core/agent: один скрипт вместо кучи вызовов; чтение и числа — из SQLite, мутации — прямые вызовы ядра core/. Токен LLM подтягивается сам из env Платона или opencode.json.",
   "keywords": [
     "отзывы",
     "сторы",
@@ -19,7 +19,6 @@
   "dependencies": {
     "mcp": [],
     "skills": [],
-    "python": [],
     "node": ">=22.5"
   },
   "permissions": {
