@@ -77,4 +77,85 @@ function precisionPerQuestion(db) {
     }));
 }
 
-module.exports = { setGoldLabel, getGold, precisionPerQuestion, answerToString };
+// --- выборка/импорт TSV (общее для cli.js и core/agent/ops.js) -----------------
+
+// Детерминированная выборка отзывов для РУЧНОЙ разметки (seed по question_key):
+// на каждый вопрос — свои отзывы, порядок псевдослучайный, но устойчивый.
+// questions — ключи или числовые ids (неизвестный — ошибка). Возвращает
+// {lines: [строки TSV с шапкой], resolved: [вопросы]} — файл пишет вызывающий.
+function goldSampleLines(db, { questions = [], per = 50, app_key = null } = {}) {
+  if (!Array.isArray(questions) || !questions.length) {
+    throw new Error('goldSampleLines: укажите questions (ключи/ids вопросов)');
+  }
+  if (!(Number.isInteger(per) && per >= 1 && per <= 200)) {
+    throw new Error('goldSampleLines: per должен быть 1..200');
+  }
+  const qByKeys = db.prepare('SELECT * FROM questions').all();
+  const resolved = [];
+  for (const k of questions) {
+    const q = qByKeys.find((x) => x.key === k || String(x.id) === String(k));
+    if (!q) throw new Error(`вопрос «${k}» не найден`);
+    resolved.push(q);
+  }
+  // на каждый вопрос — свои отзывы (солёный детерминизм: hash ключа)
+  const lines = ['review_id\tquestion_key\tquestion_title\tvalue\trating\tdate\ttext'];
+  for (const q of resolved) {
+    const seed = [...q.key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 100000, 7);
+    const rows = db
+      .prepare(
+        `SELECT id, rating, review_date, COALESCE(r.title || '. ' || r.body, title, body, '') AS text
+         FROM reviews r ${app_key ? 'WHERE r.app_key = ?' : ''}
+         ORDER BY ((r.id * 1103515245 + ${seed}) % 2147483647) LIMIT ?`
+      )
+      .all(...(app_key ? [String(app_key)] : []), per);
+    for (const r of rows) {
+      lines.push(
+        [
+          r.id,
+          q.key,
+          q.title.replace(/\t/g, ' '),
+          '',
+          r.rating,
+          String(r.review_date || '').slice(0, 10),
+          (r.text || '').replace(/\t|\n/g, ' ').slice(0, 400),
+        ].join('\t')
+      );
+    }
+  }
+  return { lines, resolved };
+}
+
+// Импорт размеченного TSV (колонки review_id, question_key, value) в
+// gold_labels. Возвращает {imported, skipped: [описания]}. Файл читает
+// вызывающий (передайте текст файла в tsv).
+function goldImportTsv(db, tsv, { labeledBy = 'cli-gold' } = {}) {
+  const rows = String(tsv || '').split(/\r?\n/).filter((l) => l.trim());
+  const head = rows.shift().split('\t');
+  const iId = head.indexOf('review_id');
+  const iQ = head.indexOf('question_key');
+  const iV = head.indexOf('value');
+  if (iId < 0 || iQ < 0 || iV < 0) throw new Error('ожидались колонки review_id, question_key, value');
+  const qByKeys = db.prepare('SELECT * FROM questions').all();
+  let imported = 0;
+  const skipped = [];
+  for (const line of rows) {
+    const c = line.split('\t');
+    const id = Number(c[iId]);
+    const qk = c[iQ];
+    const v = (c[iV] || '').trim();
+    if (!Number.isInteger(id) || id <= 0 || !qk || !v) {
+      skipped.push(line.slice(0, 60));
+      continue;
+    }
+    const q = qByKeys.find((x) => x.key === qk || String(x.id) === qk);
+    if (!q) {
+      skipped.push(qk);
+      continue;
+    }
+    setGoldLabel(db, id, q.id, v, labeledBy);
+    imported += 1;
+  }
+  return { imported, skipped };
+}
+
+module.exports = { setGoldLabel, getGold, precisionPerQuestion, answerToString, goldSampleLines, goldImportTsv };

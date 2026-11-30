@@ -17,8 +17,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
-const { spawn } = require('node:child_process');
 
 const { openDb } = require('./core/db');
 const { backfillIcons } = require('./core/catalog/icons');
@@ -28,6 +26,7 @@ const jobsDb = require('./core/db/jobs');
 const healthDb = require('./core/db/health');
 const uiStateDb = require('./core/db/uiState');
 const selectionsStore = require('./core/db/selections');
+const ctl = require('./dashboard/ctl');
 
 // «Тяжёлые» модули (сеть/клиенты) подключаем лениво — внутри команд.
 // Это держит `cli.js status/help/jobs` быстрыми и безопасными.
@@ -492,7 +491,8 @@ async function cmdSync(args) {
   }
 
   const db = openDefaultDb();
-  const appList = appsDb.listApps(db).filter((a) => !appKey || a.app_key === appKey);
+  const { syncPlan } = require('./core/sources/sync');
+  const { apps: appList, plan } = syncPlan(db, { app_key: appKey, store: storeFilter });
   if (appKey && !appList.length) {
     db.close();
     return fail(`приложение "${appKey}" не найдено в apps (см. node cli.js status)`);
@@ -501,15 +501,6 @@ async function cmdSync(args) {
     console.log('Приложения не добавлены — сначала search + add-app или сид (core/sources/seed-apps.js).');
     db.close();
     return;
-  }
-
-  // План: только привязанные сторы
-  const plan = [];
-  for (const app of appList) {
-    for (const b of appsDb.listStoreIds(db, app.app_key)) {
-      if (storeFilter && b.store !== storeFilter) continue;
-      plan.push({ app, store: b.store, store_app_id: b.store_app_id });
-    }
   }
 
   const scope = appKey ? `приложение ${appKey}` : `все приложения (${appList.length})`;
@@ -1126,8 +1117,6 @@ async function cmdGold(args) {
   const db = openDefaultDb();
   try {
     const goldDb = require('./core/db/gold');
-    const questionsDb = require('./core/db/questions');
-    const reviewsDb = require('./core/db/reviews');
     switch (sub) {
       case 'status': {
         const rows = goldDb.precisionPerQuestion(db);
@@ -1145,29 +1134,21 @@ async function cmdGold(args) {
       case 'sample': {
         // Детерминированная выборка (seed по question_key): для РУЧНОЙ разметки.
         // В файл: review_id, ключ вопроса, текст (title+body, обрезан), рейтинг, дата.
+        // Логика выборки — core/db/gold.js (общая с агентской библиотекой).
         const qKeys = splitList(o.questions);
         if (!qKeys.length) return fail('укажи --questions k1,k2 (ключи вопросов, см. status)');
         const per = Number(o.per) || 50;
         if (per < 1 || per > 200) return fail('--per: 1..200');
-        const qByKeys = questionsDb.listQuestions(db);
-        const resolved = [];
-        for (const k of qKeys) {
-          const q = qByKeys.find((x) => x.key === k || String(x.id) === k);
-          if (!q) return fail(`вопрос «${k}» не найден`);
-          resolved.push(q);
-        }
-        // на каждый вопрос — свои отзывы (солёный детерминизм: hash ключа)
-        const lines = ['review_id\tquestion_key\tquestion_title\tvalue\trating\tdate\ttext'];
-        for (const q of resolved) {
-          const seed = [...q.key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 100000, 7);
-          const rows = db.prepare(
-            `SELECT id, rating, review_date, COALESCE(r.title || '. ' || r.body, title, body, '') AS text
-             FROM reviews r ${o.app ? 'WHERE r.app_key = ?' : ''}
-             ORDER BY ((r.id * 1103515245 + ${seed}) % 2147483647) LIMIT ?`
-          ).all(...(o.app ? [String(o.app)] : []), per);
-          for (const r of rows) {
-            lines.push([r.id, q.key, q.title.replace(/\t/g, ' '), '', r.rating, String(r.review_date || '').slice(0, 10), (r.text || '').replace(/\t|\n/g, ' ').slice(0, 400)].join('\t'));
-          }
+        let lines;
+        let resolved;
+        try {
+          ({ lines, resolved } = goldDb.goldSampleLines(db, {
+            questions: qKeys,
+            per,
+            app_key: o.app ? String(o.app) : null,
+          }));
+        } catch (err) {
+          return fail(err.message);
         }
         const out = o.out ? path.resolve(String(o.out)) : path.resolve(`gold-sample-${Date.now()}.tsv`);
         fs.writeFileSync(out, lines.join('\n'), 'utf8');
@@ -1179,25 +1160,13 @@ async function cmdGold(args) {
       case 'import': {
         if (!o.file) return fail('укажи --FILE.tsv (из gold sample)');
         const raw = fs.readFileSync(path.resolve(String(o.file)), 'utf8');
-        const rows = raw.split(/\r?\n/).filter((l) => l.trim());
-        const head = rows.shift().split('\t');
-        const iId = head.indexOf('review_id');
-        const iQ = head.indexOf('question_key');
-        const iV = head.indexOf('value');
-        if (iId < 0 || iQ < 0 || iV < 0) return fail('ожидались колонки review_id, question_key, value');
-        const qByKeys = questionsDb.listQuestions(db);
-        let n = 0;
-        const skipped = [];
-        for (const line of rows) {
-          const c = line.split('\t');
-          const id = Number(c[iId]);
-          const qk = c[iQ];
-          const v = (c[iV] || '').trim();
-          if (!Number.isInteger(id) || id <= 0 || !qk || !v) { skipped.push(line.slice(0, 60)); continue; }
-          const q = qByKeys.find((x) => x.key === qk || String(x.id) === qk);
-          if (!q) { skipped.push(qk); continue; }
-          goldDb.setGoldLabel(db, id, q.id, v, 'cli-gold');
-          n += 1;
+        // Разбор TSV и запись меток — core/db/gold.js (общая с агентской библиотекой)
+        let n;
+        let skipped;
+        try {
+          ({ imported: n, skipped } = goldDb.goldImportTsv(db, raw, { labeledBy: 'cli-gold' }));
+        } catch (err) {
+          return fail(err.message);
         }
         console.log(`Импортировано gold-меток: ${n}${skipped.length ? `, пропущено: ${skipped.length} (пустое value или неизвестный вопрос)` : ''}`);
         if (n) {
@@ -1329,24 +1298,18 @@ function cmdJobs(args) {
 
 // --- up / down / shutdown (сервер дашборда) ----------------------------------
 
-// Порт: из --port, иначе сервер сам выберет (config server.port); URL берём из лога
+// Механика (pid-файл, URL из лога, spawn, POST /shutdown) — dashboard/ctl.js,
+// её же использует агентская библиотека core/agent. Здесь только вывод.
+
+function serverInfo() {
+  return ctl.serverInfo(ROOT);
+}
+
 function findServerUrl() {
-  try {
-    const log = fs.readFileSync(LOG_FILE, 'utf8');
-    // берём ПОСЛЕДНИЙ URL из лога: при повторных запусках порт меняется (auto)
-    const all = log.match(/https?:\/\/[^\s]+/g);
-    return all && all.length ? all[all.length - 1] : null;
-  } catch (_) {
-    return null;
-  }
+  return ctl.findServerUrl(ROOT);
 }
 
 function cmdUp(args) {
-  const serverPath = path.join(ROOT, 'dashboard', 'server.js');
-  if (!fs.existsSync(serverPath)) {
-    // Сервер пишет параллельный агент — graceful-отказ без стека
-    return fail('сервер ещё не реализован (dashboard/server.js не найден) — попробуй позже');
-  }
   const srv = serverInfo();
   if (srv.alive) {
     console.log(`Сервер уже запущен (pid ${srv.pid})${findServerUrl() ? `, ${findServerUrl()}` : ''}`);
@@ -1358,17 +1321,14 @@ function cmdUp(args) {
   }
   // чистый лог на новый запуск: findServerUrl() берёт ПОСЛЕДНИЙ url из лога,
   // записи прошлых запусков сбивают его (порт auto меняется)
-  const logFd = fs.openSync(LOG_FILE, 'w');
-  const envPort = port ? { ...process.env, PORT: String(port) } : process.env;
-  const child = spawn(process.execPath, [serverPath], {
-    cwd: ROOT,
-    detached: true, // переживает выход CLI
-    stdio: ['ignore', logFd, logFd],
-    env: envPort,
-  });
-  child.unref();
-  fs.writeFileSync(PID_FILE, String(child.pid), 'utf8');
-  console.log(`Сервер дашборда запускается (pid ${child.pid}, лог: ${path.relative(ROOT, LOG_FILE)})`);
+  let pid;
+  try {
+    ({ pid } = ctl.startServer(ROOT, { port }));
+  } catch (err) {
+    // Сервер пишет параллельный агент — graceful-отказ без стека
+    return fail(err.message);
+  }
+  console.log(`Сервер дашборда запускается (pid ${pid}, лог: ${path.relative(ROOT, LOG_FILE)})`);
   // Даём серверу секунду подняться и напечатать URL
   const deadline = Date.now() + 5000;
   (function waitUrl() {
@@ -1376,7 +1336,7 @@ function cmdUp(args) {
     if (url) {
       console.log(`Дашборд: ${url}`);
       const s = serverInfo();
-      if (s.alive) fs.writeFileSync(PID_FILE, String(s.pid ?? child.pid), 'utf8');
+      if (s.alive) fs.writeFileSync(PID_FILE, String(s.pid ?? pid), 'utf8');
     } else if (Date.now() < deadline && serverInfo().alive !== false) {
       setTimeout(waitUrl, 500);
     } else {
@@ -1386,41 +1346,18 @@ function cmdUp(args) {
 }
 
 // POST /shutdown на сервер; если не отвечает — kill по pid-файлу
-function cmdDown() {
-  const srv = serverInfo();
-  const url = findServerUrl();
-  const m = url ? url.match(/https?:\/\/([^:/]+):(\d+)/) : null;
-
-  const killByPid = () => {
-    try {
-      process.kill(srv.pid, 'SIGTERM');
-      console.log(`Сервер (pid ${srv.pid}) остановлен по SIGTERM (graceful-фоллбэк).`);
-    } catch (err) {
-      fail(`не удалось остановить pid ${srv.pid}: ${err.message}`);
-    } finally {
-      try { fs.unlinkSync(PID_FILE); } catch (_) {}
-    }
-  };
-
-  if (!srv.alive && !m) {
-    try { fs.unlinkSync(PID_FILE); } catch (_) {}
+async function cmdDown() {
+  const res = await ctl.stopServer(ROOT);
+  if (res.mode === 'none') {
     return console.log('Сервер не запущен.');
   }
-  if (!m) return killByPid(); // pid есть, URL нет — сразу фоллбэк
-
-  const req = http.request(
-    { host: m[1], port: Number(m[2]), path: '/shutdown', method: 'POST', timeout: 3000 },
-    (res) => {
-      console.log(`Сервер отвечает на /shutdown: ${res.statusCode} — мягкая остановка (текущий батч доиграет).`);
-      try { fs.unlinkSync(PID_FILE); } catch (_) {}
-    }
-  );
-  req.on('error', () => killByPid()); // /shutdown не ответил — kill по pid
-  req.on('timeout', () => {
-    req.destroy();
-    killByPid();
-  });
-  req.end();
+  if (res.mode === 'http') {
+    return console.log(`Сервер отвечает на /shutdown: ${res.statusCode} — мягкая остановка (текущий батч доиграет).`);
+  }
+  if (res.mode === 'signal-failed') {
+    return fail(`не удалось остановить pid ${res.pid}: ${res.error}`);
+  }
+  return console.log(`Сервер (pid ${res.pid}) остановлен по SIGTERM (graceful-фоллбэк).`);
 }
 
 // --- help ---------------------------------------------------------------------

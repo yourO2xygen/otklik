@@ -216,6 +216,22 @@ async function syncAppStore(db, { app_key, store, pages, adapter: adapterId, cou
 
 // --- Интеграция с раннером джоб (core/jobs/runner.js) --------------------------
 
+// План синка: приложения × их привязанные сторы под фильтрами. Общий
+// строительный блок CLI (cmdSync) и агентской библиотеки (core/agent/ops.js):
+// одна реализация состава прогонов. app_key/store — фильтры (нет = все).
+// Возвращает {apps: [карточки приложений области], plan: [{app, store, store_app_id}]}.
+function syncPlan(db, { app_key, store } = {}) {
+  const appList = appsDb.listApps(db).filter((a) => !app_key || a.app_key === app_key);
+  const plan = [];
+  for (const app of appList) {
+    for (const b of appsDb.listStoreIds(db, app.app_key)) {
+      if (store && b.store !== store) continue;
+      plan.push({ app, store: b.store, store_app_id: b.store_app_id });
+    }
+  }
+  return { apps: appList, plan };
+}
+
 // Обработчик джобы 'sync'. payload: {app_key, store, pages?, adapter?,
 // ignoreWatermark?}. Прогресс: сколько отзывов получено от адаптера на данный
 // момент (fetched); итог — сколько реально строк рассмотрено. Искусственные
@@ -269,4 +285,4 @@ function enqueueSyncJob(db, { app_key, store, pages, adapter, ignoreWatermark, o
   return id;
 }
 
-module.exports = { syncAppStore, registerHandlers, enqueueSyncJob, loadConfig };
+module.exports = { syncAppStore, syncPlan, registerHandlers, enqueueSyncJob, loadConfig };
