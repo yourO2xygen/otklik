@@ -964,6 +964,31 @@ tr.is-clickable:active td { background: color-mix(in srgb, var(--violet-strong) 
 .otk-table--saves tr[data-detail-row] td { white-space: normal; }
 .otk-table--saves .otk-dd-btn { min-height: 30px; padding: 0 8px; }
 
+/* «Вопросы»: fixed-раскладка — ровная симметричная сетка при любой ширине.
+   Ширины мелких колонок задаём явно, «Вопрос» забирает остаток; числа
+   (покрытие, проверка, версия) — вправо, чекбокс — по центру; статусные
+   ячейки не рвутся на строки, поэтому высота строк одинаковая. На узких
+   экранах таблица уходит в горизонтальный скролл .otk-table-wrap —
+   тот же паттерн, что у «Отзывов»/«Сравнения». */
+.otk-table--questions { table-layout: fixed; min-width: 1080px; }
+.otk-table--questions th:nth-child(1) { width: 40px; }
+.otk-table--questions th:nth-child(3) { width: 84px; }
+.otk-table--questions th:nth-child(4) { width: 100px; }
+.otk-table--questions th:nth-child(5) { width: 186px; }
+.otk-table--questions th:nth-child(6) { width: 142px; }
+.otk-table--questions th:nth-child(7) { width: 70px; }
+.otk-table--questions th:nth-child(8) { width: 90px; }
+.otk-table--questions th:nth-child(9) { width: 200px; }
+.otk-table--questions th:nth-child(1),
+.otk-table--questions td:nth-child(1) { text-align: center; }
+.otk-table--questions th:nth-child(5), .otk-table--questions th:nth-child(6), .otk-table--questions th:nth-child(7),
+.otk-table--questions td:nth-child(5), .otk-table--questions td:nth-child(6), .otk-table--questions td:nth-child(7) {
+  text-align: right;
+}
+/* всё, кроме названия вопроса, — одной строкой: пилюли и цифры не переносятся */
+.otk-table--questions td:nth-child(n+3) { white-space: nowrap; }
+.otk-table--questions td { vertical-align: middle; }
+
 /* Э1.3: шапка визитки — чип-строка области не разъезжается */
 .otk-answer-card .otk-chip { font-size: 0.72rem; padding: 2px 9px; cursor: default; }
 
@@ -977,3 +1002,16 @@ tr.is-clickable:active td { background: color-mix(in srgb, var(--violet-strong) 
 @media (max-width: 760px) {
   .otk-table--saves .otk-cell-why, .otk-table--saves .otk-cell-rules { max-width: 110px; }
 }
+
+/* Группа «охват разметки + Разметить выбранные»: единая обводка подчёркивает,
+   что селект и кнопка — настройки одного действия */
+.otk-annotate-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 55%, var(--bg));
+}
+.otk-annotate-group > select { border-right: 1px solid var(--line); padding-right: 8px; }

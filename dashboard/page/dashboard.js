@@ -1929,9 +1929,9 @@
       'aria-label': 'Охват разметки',
       title: 'По каким приложениям считать дыры и пускать разметку. «Все приложения» — весь корпус.',
     });
-    scopeSel.appendChild(el('option', { value: '', text: 'Охват разметки: все приложения' }));
+    scopeSel.appendChild(el('option', { value: '', text: 'Охват: все приложения' }));
     ((S.state && S.state.apps) || []).forEach(function (a) {
-      scopeSel.appendChild(el('option', { value: a.app_key, text: 'Охват разметки: ' + (a.name || a.app_key) }));
+      scopeSel.appendChild(el('option', { value: a.app_key, text: 'Охват: ' + (a.name || a.app_key) }));
     });
     // Текущий охват: null = все приложения, иначе app_key.
     function annotateScopeKey() { return scopeSel.value || null; }
@@ -1996,12 +1996,18 @@
           syncBatch();
         });
     });
+    // Группа «охват + запуск»: селект и кнопка в одной обводке — связанные
+    // настройки одного действия, читается как единый контрол
+    var scopeGroup = el('div', { class: 'otk-annotate-group' }, [scopeSel, batchBtn]);
     batchBar.appendChild(batchNote);
-    batchBar.appendChild(scopeSel);
-    batchBar.appendChild(batchBtn);
+    batchBar.appendChild(scopeGroup);
     host.appendChild(batchBar);
 
-    var table = el('table', { class: 'otk-table' });
+    // otk-table--questions: fixed-раскладка + явные ширины колонок —
+    // сетка ровная на любой ширине, заголовки/статусы не переносятся криво
+    // (сама таблица на узких экранах уезжает в горизонтальный скролл
+    // .otk-table-wrap, как «Отзывы»/«Сравнение»)
+    var table = el('table', { class: 'otk-table otk-table--questions' });
     table.appendChild(el('thead', {}, [el('tr', {}, [
       '✓', 'Вопрос', 'Слой', 'Метки', 'Покрытие', 'На проверку', 'Версия', 'Активен', '',
     ].map(function (h) { return el('th', { text: h }); }))]));
@@ -2041,7 +2047,7 @@
         el('span', { class: 'otk-pill ' + (q.active ? 'ok' : 'muted'), text: q.active ? 'вкл' : 'выкл' }),
       ]);
       tbody.appendChild(el('tr', {}, [
-        el('td', { style: 'width:2rem' }, [cb]),
+        el('td', {}, [cb]),
         el('td', { class: 'otk-cell-strong' }, [
           el('span', { text: q.title }),
           // владелец: на вкладке «Вопросы» вместо слага (q.key) показываем
