@@ -16,6 +16,8 @@ reviews.db-wal
 
 # Сборки
 otklik-*.zip
+# Полные архивы с live-БД — только локальные артефакты, никогда в git
+otklik-*-full.zip
 
 # Зависимости и кэши
 node_modules/
