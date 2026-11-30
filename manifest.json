@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "format": "platon-skill",
+  "name": "otklik",
+  "title": "Отклик — анализ отзывов мобильных приложений",
+  "version": "0.1.0",
+  "status": "community",
+  "maturity_level": "privileged",
+  "owner": "gitgut",
+  "description": "Сбор отзывов из App Store, Google Play и RuStore → LLM-разметка по вопросам (интенты, домены, sentiment, severity) → темы, подборки, отчёты и локальный дашборд. Числа считает SQL; LLM только размечает и интерпретирует готовые агрегаты. Агент работает через Python-библиотеку (python/otklik): один скрипт вместо кучи вызовов; чтение и числа — из SQLite, мутации — синхронный мост к node cli.js. Токен LLM подтягивается сам из env Платона или opencode.json.",
+  "keywords": [
+    "отзывы",
+    "сторы",
+    "разметка",
+    "темы",
+    "дашборд",
+    "app-reviews"
+  ],
+  "dependencies": {
+    "mcp": [],
+    "skills": [],
+    "python": [],
+    "node": ">=22.5"
+  },
+  "permissions": {
+    "read": [
+      "local_reviews_db",
+      "opencode_config_eliza_apikey"
+    ],
+    "write": [
+      "local_reviews_db",
+      "local_skill_files"
+    ],
+    "network": true,
+    "write_external": false
+  },
+  "confirmation_points": [
+    "Токен LLM спрашивается у пользователя один раз и сохраняется в .env скилла (node cli.js token --set); env Платона и opencode.json приоритетнее",
+    "Стоимость разметки/прогонов LLM показывается заранее (profile --dry-run, batch-estimate в UI); запуск — только по явной команде",
+    "Дашборд поднимается отдельной командой (node cli.js up) и слушает только 127.0.0.1"
+  ],
+  "runtime": {
+    "entry": "cli.js",
+    "language": "node",
+    "database": "sqlite (reviews.db, создаётся автоматически)"
+  }
+}

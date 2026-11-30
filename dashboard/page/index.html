@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Отклик — дашборд отзывов</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234a46c8'/%3E%3Ccircle cx='16' cy='11' r='3.4' fill='%23ffffff'/%3E%3Cpath d='M9 22c2 2.6 4.4 4 7 4s5-1.4 7-4' stroke='%23ffffff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body class="otk-standalone">
+  <!-- Минимальная standalone-оболочка. Внутри — тот же корень #dashboard,
+       что встраивается в живой Платон (section#dashboard.workspace-section.app-panel,
+       Платон вызывает глобальную loadDashboard()). -->
+  <header class="otk-shell-header">
+    <div class="otk-shell-brand">
+      <span class="otk-shell-logo" aria-hidden="true">О</span>
+      <span class="otk-shell-title">Отклик</span>
+      <span class="otk-shell-sub">дашборд отзывов</span>
+    </div>
+    <div class="otk-shell-status" id="otk-shell-status" role="status" aria-live="polite">
+      <span class="otk-dot"></span><span class="otk-status-text">соединение…</span>
+    </div>
+    <button type="button" class="otk-theme-toggle" id="otk-theme-toggle" aria-label="Переключить тёмную тему">☾</button>
+  </header>
+
+  <main class="otk-shell-main">
+    <section id="dashboard" class="workspace-section app-panel" hidden>
+      <!-- Наполняется dashboard.js: вкладки + 6 экранов -->
+    </section>
+    <noscript>
+      <div class="otk-noscript">Дашборду нужен JavaScript. Сервер API работает — данные доступны через /api/state.</div>
+    </noscript>
+  </main>
+
+  <script src="svg.js"></script>
+  <script src="dashboard.js"></script>
+  <script>
+    // standalone-режим: инициализация сразу (в Платоне это делает activatePanel → loadDashboard()).
+    window.addEventListener('DOMContentLoaded', function () {
+      if (typeof loadDashboard === 'function') loadDashboard();
+      else document.getElementById('dashboard').hidden = false;
+    });
+    // Тема: сохранённая или системная.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('otk-theme'); } catch (e) {}
+      if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      var btn = document.getElementById('otk-theme-toggle');
+      if (btn) btn.addEventListener('click', function () {
+        var el = document.documentElement;
+        var dark = el.getAttribute('data-theme') === 'dark';
+        if (dark) el.removeAttribute('data-theme'); else el.setAttribute('data-theme', 'dark');
+        try { localStorage.setItem('otk-theme', dark ? 'light' : 'dark'); } catch (e) {}
+        btn.textContent = dark ? '☾' : '☀';
+      });
+      document.addEventListener('DOMContentLoaded', function () {
+        btn.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀' : '☾';
+      });
+    })();
+  </script>
+</body>
+</html>

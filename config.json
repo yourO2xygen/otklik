@@ -1,0 +1,45 @@
+{
+  "auto_sync": true,
+  "db": "reviews.db",
+  "server": {
+    "host": "127.0.0.1",
+    "port": "auto",
+    "shutdown": "graceful"
+  },
+  "sources": {
+    "google_play": { "enabled": true, "mode": "scrape", "pages": 10, "pauseMs": 300 },
+    "app_store": { "enabled": true, "mode": "scrape", "rssPages": 10, "amp": true, "pauseMs": 300 },
+    "rustore": { "enabled": true, "mode": "scrape", "limit": 100, "sortBy": "NEW_FIRST", "pauseMs": 400 },
+    "appfollow": { "enabled": false, "status": "TBD — реалистичная заглушка, контракт не разведан" },
+    "rustore_official": { "enabled": false, "status": "TBD — Public-Token, даёт app_version/device" },
+    "asc_api": { "enabled": false, "status": "TBD — свои приложения" },
+    "gp_publisher": { "enabled": false, "status": "TBD — сервисный аккаунт" }
+  },
+  "providers": {
+    "jev": {
+      "baseUrl": "https://api.eliza.yandex.net",
+      "path": "/internal/diffusiongemma-jev/v1/systemone",
+      "model": "diffusiongemma-jev",
+      "protocol": "jev-systemone",
+      "apiKeyEnv": "ELIZA_API_TOKEN",
+      "workers": 5,
+      "timeoutMs": 15000
+    },
+    "deepseek": {
+      "baseUrl": "https://api.eliza.yandex.net",
+      "path": "/internal/deepseek-v4-flash/v1/chat/completions",
+      "model": "deepseek-v4-flash",
+      "protocol": "openai-compat",
+      "apiKeyEnv": "ELIZA_API_TOKEN",
+      "concurrency": 5,
+      "timeoutMs": 30000
+    }
+  },
+  "roles": {
+    "annotatePrimary": "jev",
+    "annotateFallback": "deepseek",
+    "quotes": "deepseek",
+    "report": "deepseek"
+  },
+  "userModels": []
+}

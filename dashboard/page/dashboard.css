@@ -1,0 +1,979 @@
+/* ============================================================
+   «Отклик» — дашборд в дизайне Платона.
+   Все цвета/отступы/радиусы — на токенах Платона
+   (platon-design-code.md §2–§5). Никаких внешних шрифтов.
+   ============================================================ */
+
+:root {
+  /* -- палитра Платона, светлая тема ---------------------------------- */
+  --canvas: #f5f5f7;
+  --sidebar: #1f1f20;
+  --surface: #ffffff;
+  --surface-subtle: #f5f5f8;
+  --surface-hover: #eaeaf0;
+  --ink: #1f1f20;
+  --muted: #64636f;
+  --line: #dedee6;
+  --violet: #8783ee;
+  --violet-strong: #4a46c8;
+  --blue: #2a2978;
+  --blue-deep: #202063;
+  --green: #0d8058;
+  --red: #c53a3a;
+  --amber: #9a6612;
+  --selection-surface: #eceaf9;
+  --accent: #4a46c8;
+  --accent-strong: #2a2978;
+  --accent-surface: #eceaf9;
+  --secondary-fill: #e2dfed;
+  --secondary-hover: #d5d0e4;
+  --secondary-border: #bfb9d2;
+  --secondary-border-hover: #a89dbf;
+  --focus-ring: #4a46c8;
+  --success-hover: #e7f7f1;
+  --shadow: 0 12px 32px rgb(25 24 40 / 8%);
+  --tile-fill: #f8f7fc;
+  --tile-line: #e8e5f0;
+  --track-fill: #e5e2ef;
+
+  /* -- радиусы/размеры/движение ---------------------------------------- */
+  --control-radius: 10px;
+  --card-radius: 16px;
+  --panel-radius: 24px;
+  --control-height: 40px;
+  --type-label: 0.875rem;
+  --type-caption: 0.8125rem;
+  --motion-feedback: 140ms;
+
+  /* -- типографика ------------------------------------------------------ */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html[data-theme="dark"] {
+  --canvas: #111118;
+  --sidebar: #0b0b10;
+  --surface: #1c1b25;
+  --surface-subtle: #24232e;
+  --surface-hover: #302e3d;
+  --ink: #f2f0f7;
+  --muted: #aaa6b5;
+  --line: #373444;
+  --violet: #aaa6ff;
+  --violet-strong: #8883ff;
+  --blue: #5d58cf;
+  --blue-deep: #373383;
+  --green: #46c99b;
+  --red: #f0767e;
+  --amber: #e4ad55;
+  --selection-surface: #2b2948;
+  --secondary-fill: #39324e;
+  --secondary-hover: #473d60;
+  --secondary-border: #675b81;
+  --secondary-border-hover: #8672a8;
+  --focus-ring: #b8b3ff;
+  --shadow: 0 12px 36px rgb(0 0 0 / 24%);
+  --tile-fill: #24232e;
+  --tile-line: #373444;
+  --track-fill: #302e3d;
+
+  /* fix1: алиасы акцента (значения = существующие токены тёмной темы) */
+  --accent: #8883ff;
+  --accent-strong: #5d58cf;
+  --accent-surface: #2b2948;
+}
+
+/* -- база ----------------------------------------------------------------- */
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body.otk-standalone {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--canvas);
+  min-height: 100vh;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.otk-standalone input, .otk-standalone select, .otk-standalone textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button, summary, a, select, [tabindex] { outline: none; }
+button:focus-visible, summary:focus-visible, a:focus-visible, select:focus-visible,
+input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+input, select, textarea, button { border: 0; }
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+  min-height: 40px; padding: 0 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  color: var(--ink);
+}
+/* fix1: чекбоксы/радио — компактные 16×16, не наследуют мин-высоту инпутов */
+input[type="checkbox"], input[type="radio"] {
+  width: 16px; height: 16px; min-height: 0; padding: 0; margin: 0;
+  accent-color: var(--accent);
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--violet-strong);
+  outline: 3px solid rgb(125 125 255 / 14%);
+}
+textarea { padding: 12px 13px; line-height: 1.45; resize: vertical; }
+
+button { cursor: pointer; background: none; color: var(--ink); font-family: inherit; font-size: inherit; }
+
+[hidden] { display: none !important; }
+
+/* -- standalone-оболочка ---------------------------------------------------- */
+
+.otk-shell-header {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 20px;
+  padding: 12px 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.otk-shell-brand { display: flex; align-items: center; gap: 12px; }
+.otk-shell-logo {
+  display: inline-grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 11px;
+  background: var(--accent); color: #fff;
+  font-weight: 800; font-size: 1.05rem;
+}
+.otk-shell-title { font-weight: 780; letter-spacing: -0.03em; font-size: 1.05rem; }
+.otk-shell-sub { color: var(--muted); font-size: 0.78rem; }
+.otk-shell-status {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 8px;
+  color: var(--muted); font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.otk-dot {
+  width: 9px; height: 9px; border-radius: 999px;
+  background: var(--muted); flex: none;
+}
+.otk-dot.ok { background: var(--green); }
+.otk-dot.warn { background: var(--amber); }
+.otk-dot.err { background: var(--red); }
+.otk-theme-toggle {
+  width: 34px; height: 34px; border-radius: 9px;
+  color: var(--muted); font-size: 0.95rem;
+}
+/* fix1 §1.3: тёмная тема — только 3 строки-алиаса акцента (см. :root-блок);
+   лого и заглушки иконок работают на общих токенах в обеих темах */
+.otk-theme-toggle:hover { background: var(--surface-hover); }
+
+.otk-shell-main {
+  max-width: 1800px; margin: 0 auto;
+  padding: 28px;
+}
+
+.otk-noscript {
+  padding: 18px 22px; margin: 28px auto; max-width: 640px;
+  border: 1px dashed var(--line); border-radius: 12px;
+  color: var(--muted); text-align: center;
+}
+
+/* -- секция (в Платоне — .workspace-section.app-panel) ---------------------- */
+
+#dashboard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: 24px 28px 28px;
+  box-shadow: var(--shadow);
+  animation: otk-panel-enter 180ms ease;
+}
+@keyframes otk-panel-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.otk-section-heading {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+  margin-bottom: 16px; padding: 0 4px;
+}
+.otk-section-heading h2 {
+  margin: 0; font-size: clamp(1.4rem, 2vw, 1.8rem);
+  font-weight: 750; letter-spacing: -0.035em;
+}
+
+/* -- вкладки (паттерн chat-inspector__tabs) --------------------------------- */
+
+.otk-tabs {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.otk-tabs button {
+  padding: 9px 14px; border-radius: 8px;
+  color: var(--muted); font-size: 0.85rem; font-weight: 600;
+  transition: background var(--motion-feedback) ease, color var(--motion-feedback) ease;
+}
+.otk-tabs button:hover { color: var(--ink); background: var(--surface-subtle); }
+.otk-tabs button[aria-selected="true"] {
+  color: var(--ink); background: var(--selection-surface);
+}
+
+/* -- сегмент-контрол (activity-period) --------------------------------------- */
+
+.otk-segment {
+  display: inline-flex; padding: 3px; gap: 2px;
+  background: var(--secondary-fill); border-radius: 10px;
+}
+.otk-segment button {
+  min-height: 28px; padding: 4px 10px;
+  color: var(--muted); font-size: 0.72rem; font-weight: 720;
+  border-radius: 8px; background: transparent;
+}
+.otk-segment button[aria-pressed="true"] {
+  color: var(--ink); background: var(--surface);
+  box-shadow: 0 2px 8px rgb(29 25 60 / 10%);
+}
+html[data-theme="dark"] .otk-segment button[aria-pressed="true"] { background: #31304a; }
+
+/* -- кнопки (Платон §4) ------------------------------------------------------- */
+
+.otk-btn {
+  min-height: 38px; padding: 8px 15px;
+  color: #fff; font-weight: 680; font-size: 0.85rem;
+  background: var(--blue); border-radius: 11px;
+  transition: background var(--motion-feedback) ease;
+}
+.otk-btn:hover { background: #4140a0; }
+html[data-theme="dark"] .otk-btn:hover { background: #6f68e8; }
+.otk-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.otk-btn-secondary {
+  color: var(--ink); font-weight: 600; font-size: 0.85rem;
+  background: var(--secondary-fill);
+  border: 1px solid var(--secondary-border);
+}
+.otk-btn-secondary:hover {
+  background: var(--secondary-hover);
+  border-color: var(--secondary-border-hover);
+}
+
+.otk-btn-small { min-height: 30px; padding: 5px 10px; font-size: 0.75rem; border-radius: 8px; }
+
+.otk-link {
+  color: var(--blue); font-weight: 600; font-size: 0.85rem;
+  border-radius: 8px; text-decoration: none;
+  padding: 8px 15px;
+}
+
+/* -- KPI-плитки (Платон §5.1: белая панель + матовые плитки) ------------------ */
+
+.otk-metrics {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px; margin: 0 0 20px;
+}
+.otk-metrics > div {
+  min-height: 118px; padding: 16px 18px;
+  background: var(--tile-fill);
+  border: 1px solid var(--tile-line);
+  border-radius: 15px;
+  display: grid; grid-rows: auto 1fr auto; grid-template-rows: auto 1fr auto; gap: 6px;
+}
+.otk-metrics dt { font-size: 0.76rem; font-weight: 720; letter-spacing: 0.02em; }
+.otk-metrics dd {
+  margin: 0; font-size: clamp(1.5rem, 1.9vw, 1.9rem);
+  font-weight: 790; letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.otk-metrics small { color: var(--muted); font-size: 0.68rem; }
+
+/* -- карточки-панели ----------------------------------------------------------- */
+
+.otk-card {
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+}
+.otk-card + .otk-card { margin-top: 16px; }
+.otk-card h3 { margin: 0 0 14px; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; }
+.otk-card .otk-card-hint { color: var(--muted); font-size: 0.8rem; margin: -10px 0 14px; }
+
+/* Компактная строка качества разметки вопроса: одна полоска })}
+   «размечено N · на проверку N · gold %» рядом с селектором вопроса. */
+.otk-quality-line {
+  display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline;
+  padding: 8px 14px; font-size: 0.78rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: default;
+}
+.otk-quality-line__label { font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.otk-quality-line__label:not(:first-child) { margin-left: 10px; padding-left: 16px; border-left: 1px solid var(--line); }
+.otk-qstat { display: inline-flex; gap: 5px; align-items: baseline; color: var(--muted); }
+.otk-qstat b { font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.otk-quality-line > .otk-cell-muted { color: var(--muted); }
+
+.otk-card-row {
+  padding: 14px 20px; gap: 10px;
+  display: grid; grid-template-columns: minmax(160px, 1.2fr) 120px 110px 130px;
+  align-items: center;
+}
+.otk-card-row .otk-row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.otk-card-row:hover { background: var(--surface-subtle); }
+.otk-card-row.is-clickable { cursor: pointer; }
+
+.otk-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.otk-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+/* fix-compare: колонка стека — minmax(0,1fr) по тому же паттерну, что
+   .otk-grid-2/3 и .otk-reviews-layout: иначе карточка с широкой таблицей
+   («Сравнение» на узких экранах) не сжимается ниже min-content
+   таблицы и выезжает за правый край панели. */
+.otk-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* -- таблицы -------------------------------------------------------------------- */
+
+.otk-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table.otk-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.otk-table th {
+  text-align: left; padding: 10px 14px;
+  color: var(--muted); font-size: 0.7rem; font-weight: 720;
+  text-transform: uppercase; letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+  white-space: nowrap;
+}
+.otk-table td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.otk-table tr:last-child td { border-bottom: 0; }
+.otk-table tbody tr { transition: background var(--motion-feedback) ease; }
+.otk-table tbody tr:hover { background: var(--surface-subtle); }
+.otk-table tbody tr.is-clickable { cursor: pointer; }
+.otk-table .num { font-variant-numeric: tabular-nums; text-align: right; }
+.otk-table th.num { text-align: right; }
+
+.otk-cell-muted { color: var(--muted); }
+.otk-cell-strong { font-weight: 600; }
+.otk-truncate { max-width: 420px; cursor: pointer; }
+.otk-truncate.is-open { max-width: none; white-space: normal; }
+.otk-clamp-1 {
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.otk-clamp-1.is-open { display: block; -webkit-line-clamp: unset; }
+
+/* -- статус-пилюли (Платон §5.3) -------------------------------------------------- */
+
+.otk-pill {
+  display: inline-block; padding: 3px 9px;
+  font-size: 0.67rem; font-weight: 760; letter-spacing: 0.03em; text-transform: uppercase;
+  border-radius: 999px;
+  background: var(--surface-subtle); color: var(--muted);
+  white-space: nowrap;
+}
+.otk-pill.ok     { color: #176648; background: #dff6ec; }
+.otk-pill.err    { color: #9f2929; background: #ffe5e5; }
+.otk-pill.wait   { color: #865510; background: #fff0cf; }
+.otk-pill.warn   { color: #865510; background: #fff0cf; } /* «в процессе» — светлый янтарный */
+.otk-pill.muted  { color: var(--muted); background: var(--surface-subtle); }
+html[data-theme="dark"] .otk-pill.ok  { color: #b8f5da; background: rgb(70 201 155 / 16%); }
+html[data-theme="dark"] .otk-pill.err { color: #ffd3d6; background: rgb(240 118 126 / 16%); }
+html[data-theme="dark"] .otk-pill.wait{ color: #ffe3b0; background: rgb(228 173 85 / 16%); }
+
+/* -- чипы фильтров --------------------------------------------------------------- */
+
+.otk-chipbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.otk-chip {
+  min-height: 30px; padding: 4px 12px;
+  font-size: 0.75rem; font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: all var(--motion-feedback) ease;
+}
+.otk-chip:hover { background: var(--surface-hover); }
+.otk-chip[aria-pressed="true"] {
+  color: var(--blue-deep); background: var(--selection-surface);
+  border-color: var(--accent);
+}
+html[data-theme="dark"] .otk-chip[aria-pressed="true"] { color: var(--violet); }
+.otk-chip .otk-chip-star { color: var(--amber); font-size: 0.8rem; }
+.otk-chip.is-count { padding-right: 12px; font-variant-numeric: tabular-nums; }
+
+
+/* -- прогресс-бары (Платон §5.8) ---------------------------------------------------- */
+
+.otk-progress { display: grid; gap: 5px; min-width: 90px; }
+.otk-progress__track { height: 6px; background: var(--track-fill); border-radius: 999px; overflow: hidden; }
+.otk-progress__bar { height: 100%; background: var(--violet-strong); border-radius: inherit; transition: width 220ms ease; }
+.otk-progress__bar.done   { background: #38a676; }
+.otk-progress__bar.failed { background: #c74f5a; }
+.otk-progress small { font-size: 0.66rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* -- мини-бары распределения ------------------------------------------------------------ */
+
+.otk-bars { display: grid; gap: 6px; }
+.otk-bar-row { display: grid; grid-template-columns: minmax(90px, auto) 1fr 52px; align-items: center; gap: 10px; font-size: 0.8rem; }
+.otk-bar-row .otk-bar-label { color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.otk-bar-track { height: 8px; background: var(--track-fill); border-radius: 999px; overflow: hidden; }
+.otk-bar-fill { height: 100%; background: var(--violet-strong); border-radius: inherit; transition: width 220ms ease; }
+.otk-bar-fill.neg { background: var(--red); }
+.otk-bar-fill.pos { background: var(--green); }
+.otk-bar-fill.mixed { background: var(--amber); }
+
+/* Цветная полоска тональности сработавших в ячейках «Сравнения»: сегменты
+   суммируются в 100% ширины — негатив/позитив/смешанный/нейтральный/не размечен. */
+.otk-sent-stack { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: 5px; background: var(--surface-subtle); }
+.otk-sent-stack i { display: block; height: 100%; }
+.otk-sent-stack__negative { background: var(--red); }
+.otk-sent-stack__positive { background: var(--green); }
+.otk-sent-stack__mixed { background: var(--amber); }
+.otk-sent-stack__neutral { background: var(--muted); }
+.otk-sent-stack__unknown { background: color-mix(in srgb, var(--muted) 30%, transparent); }
+
+/* Подсветка выбранной строки приложения в «Сравнении» (панель примеров) */
+.otk-table tr.is-selected > td { background: color-mix(in srgb, var(--green) 8%, var(--surface)); }
+
+/* Детальная строка отзыва в «Отзывах» (аккордеон по клику) */
+.otk-table tr[data-detail-row] > td { background: color-mix(in srgb, var(--surface) 60%, var(--bg)); }
+.otk-detail-text { white-space: pre-wrap; font-size: 13px; line-height: 1.5; max-width: 900px; }
+.otk-bar-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.75rem; }
+
+/* -- SVG-графики -------------------------------------------------------------------------- */
+
+.otk-chart-card h3 { margin: 0 0 4px; }
+.otk-chart { width: 100%; height: auto; display: block; }
+.otk-chart text {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.otk-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; }
+.otk-legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
+.otk-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+/* -- экраны ------------------------------------------------------------------------------ */
+
+.otk-screen > .otk-empty {
+  padding: 26px 16px; text-align: center; color: var(--muted); font-size: 0.85rem;
+  border: 1px dashed var(--line); border-radius: 12px;
+}
+.otk-flex-between { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+/* Заголовок карточки в одной строке с кнопкой: у h3 внутри flex обнуляем отступ
+   (иначе align-items:center центрирует margin-box и текст висит выше оси кнопки),
+   а нижний отступ до контента переносим на саму строку-хедер — единый паттерн
+   для всех карточек с заголовком + кнопкой («Приложения», «Джобы», «Динамика», …). */
+.otk-flex-between > h3 { margin: 0; }
+.otk-flex-between:has(> h3) { margin-bottom: 14px; }
+
+.otk-qgroup-title {
+  margin: 18px 0 10px; font-size: 0.7rem; font-weight: 740;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+}
+.otk-qgroup-title:first-child { margin-top: 0; }
+
+/* вопрос-лист: чипы по группам */
+.otk-question-list { display: grid; gap: 6px; }
+.otk-question-item {
+  text-align: left; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface);
+  font-size: 0.82rem; display: grid; gap: 2px;
+  transition: all var(--motion-feedback) ease;
+}
+.otk-question-item:hover { background: var(--surface-subtle); }
+.otk-question-item[aria-pressed="true"] { border-color: var(--violet-strong); background: var(--selection-surface); }
+.otk-question-item small { color: var(--muted); font-size: 0.72rem; }
+
+/* подборка: превью карточки */
+.otk-preview-card {
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; font-size: 0.82rem;
+  display: grid; gap: 6px;
+}
+.otk-preview-card.in { border-left: 3px solid var(--green); background: var(--surface); }
+.otk-preview-card.out { border-left: 3px solid var(--line); }
+.otk-preview-card .otk-why { color: var(--muted); font-size: 0.74rem; }
+.otk-preview-card .otk-why b { font-weight: 600; color: var(--ink); }
+.otk-preview-card a { color: var(--blue); }
+.otk-preview-head { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.75rem; flex-wrap: wrap; }
+
+/* панель отзыва (detail) */
+.otk-detail {
+  position: sticky; top: 76px;
+  max-height: calc(100vh - 100px); overflow-y: auto;
+}
+.otk-detail-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* layout отзывов */
+.otk-reviews-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+
+/* формы подборки */
+.otk-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.otk-form-grid label { display: grid; gap: 6px; font-weight: 600; font-size: 0.82rem; }
+.otk-form-grid .full { grid-column: 1 / -1; }
+.otk-form-hint { color: var(--muted); font-size: 0.72rem; font-weight: 400; }
+
+.otk-runbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; }
+.otk-runbar select { min-height: 32px; padding: 0 8px; font-size: 0.78rem; border-radius: 8px; }
+
+/* заметки/баннеры (Платон §5.7) */
+.otk-note {
+  padding: 10px 14px 10px 16px; border-radius: 12px; font-size: 0.8rem;
+  background: #f0efff; color: #55516b;
+}
+html[data-theme="dark"] .otk-note { background: #2b2948; color: var(--violet); }
+.otk-note.warn { background: #fff0cf; color: #865510; }
+html[data-theme="dark"] .otk-note.warn { background: rgb(228 173 85 / 14%); color: var(--amber); }
+.otk-note.err { background: #ffe5e5; color: #9f2929; }
+html[data-theme="dark"] .otk-note.err { background: rgb(240 118 126 / 14%); color: var(--red); }
+
+/* цитаты прогона */
+.otk-quote {
+  border-left: 3px solid var(--violet);
+  padding: 10px 14px; margin: 0 0 10px;
+  background: var(--surface-subtle); border-radius: 0 10px 10px 0;
+  font-size: 0.84rem; display: grid; gap: 6px;
+}
+.otk-quote .otk-quote-meta { color: var(--muted); font-size: 0.73rem; display: flex; gap: 10px; flex-wrap: wrap; }
+.otk-quote a { color: var(--blue); }
+
+/* skeleton */
+.otk-skeleton {
+  min-height: 40px; border-radius: 10px;
+  background: linear-gradient(90deg, var(--surface-subtle) 25%, var(--surface-hover) 45%, var(--surface-subtle) 65%);
+  background-size: 300% 100%;
+  animation: otk-shimmer 1.1s linear infinite;
+}
+@keyframes otk-shimmer { from { background-position: 200% 0; } to { background-position: -40% 0; } }
+
+/* -- адаптивность (Платон §7) ------------------------------------------------------------- */
+
+@media (max-width: 1160px) {
+  .otk-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .otk-reviews-layout { grid-template-columns: minmax(0, 1fr); }
+  .otk-detail { position: static; max-height: none; }
+}
+@media (max-width: 760px) {
+  .otk-shell-header { padding: 10px 14px; }
+  .otk-shell-main { padding: 14px; }
+  #dashboard { padding: 14px; }
+  .otk-grid-2, .otk-grid-3, .otk-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .otk-card-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; }
+  .otk-shell-sub { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- модальное окно (добавление приложения) ---------------------------------- */
+.otk-modal-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(31, 31, 32, 0.45);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 6vh 16px 16px; overflow-y: auto;
+  animation: otk-fade-in 0.12s ease-out;
+}
+.otk-modal {
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(20, 20, 63, 0.22);
+  width: min(680px, 100%);
+  padding: 18px 20px 20px;
+}
+.otk-modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.otk-modal-head h3 { margin: 0 0 2px; }
+.otk-modal-close {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 20px; line-height: 1; padding: 4px 8px; border-radius: 8px;
+}
+.otk-modal-close:hover { background: var(--surface-hover); color: var(--ink); }
+.otk-modal-search { margin: 12px 0 4px; width: 100%; }
+.otk-cand-group { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; overflow: hidden; }
+.otk-cand-group-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--surface-subtle); padding: 8px 12px;
+}
+.otk-cand-group-title { font-weight: 600; }
+.otk-cand-row {
+  display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center;
+  padding: 8px 12px; border-top: 1px solid var(--line);
+}
+.otk-cand-row:first-of-type { border-top: 0; }
+.otk-cand-row:hover { background: var(--surface-subtle); }
+.otk-cand-row .pill { white-space: nowrap; }
+.otk-modal-note { margin-top: 10px; }
+@keyframes otk-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* --- компактные фильтры: строка дропдаунов с чекбоксами ---------------------- */
+.otk-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* fix1: глобальный бар фильтров под табами (общая зона + пер-вкладочная) */
+.otk-filterbar-global {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 10px; margin: 0 0 16px;
+  background: var(--surface-subtle); border-radius: 12px;
+}
+.otk-filterbar-sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; flex: none; }
+.otk-filterbar-global .otk-search { flex: 1 1 220px; min-width: 160px; max-width: 340px; }
+/* fix3: инпут «Ключевые слова» конструктора в баре — компактнее поиска по отзывам */
+.otk-filterbar-global .otk-kw-input { flex: 0 1 220px; min-width: 150px; max-width: 260px; }
+@media (max-width: 760px) { .otk-filterbar-sep { display: none; } }
+
+/* fix1: мини-график «Оценка во времени» над таблицей отзывов */
+.otk-spark {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--card-radius); padding: 8px 14px 6px; margin: 0 0 12px;
+}
+.otk-spark__head { display: flex; align-items: baseline; justify-content: space-between; }
+.otk-spark__head h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.otk-spark__val { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.otk-spark__val b { font-size: 15px; font-weight: 700; color: var(--accent); }
+.otk-dd { position: relative; }
+.otk-dd-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 34px; padding: 0 10px; font-size: 13px; font-weight: 600;
+  max-width: 280px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
+  color: var(--ink); cursor: pointer; white-space: nowrap;
+}
+.otk-dd-btn:hover { background: var(--surface-hover); }
+.otk-dd-btn .otk-dd-count { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.otk-dd-btn.is-active { border-color: var(--violet-strong); color: var(--blue-deep); }
+.otk-dd-btn .otk-dd-caret { color: var(--muted); font-size: 10px; }
+.otk-dd-menu {
+  position: absolute; z-index: 60; top: calc(100% + 6px); left: 0;
+  min-width: 240px; max-width: min(340px, 92vw); max-height: 320px; overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(20, 20, 63, 0.14); padding: 4px 6px;
+}
+.otk-dd-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 32px; padding: 0 8px 0 7px; border: 0; background: transparent; border-radius: 6px;
+  font-size: 13px; font-weight: 400; line-height: 1.25; color: var(--ink); cursor: pointer; text-align: left;
+}
+.otk-dd-item:hover { background: var(--surface-hover); }
+.otk-dd-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.otk-dd-item input[type="checkbox"] { margin: 0; flex: none; pointer-events: none; }
+/* fix1: строка «Все (сбросить)» — приглушённая, с разделителем до краёв меню */
+.otk-dd-all {
+  display: flex; align-items: center; width: calc(100% + 12px);
+  min-height: 28px; margin: 0 -6px; padding: 0 12px 0 7px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0;
+  background: transparent; font-size: 13px; font-weight: 400; color: var(--muted);
+  cursor: pointer; text-align: left;
+}
+.otk-dd-all:hover { color: var(--ink); background: var(--surface-hover); }
+/* fix1: радио-строка (Тональность, вопрос разреза, серьёзность) — checkmark справа */
+.otk-dd-check { font-size: 13px; color: var(--accent); flex: none; margin-left: auto; visibility: hidden; }
+.otk-dd-item.is-sel .otk-dd-check { visibility: visible; }
+.otk-dd-item--reset { color: var(--muted); }
+.otk-dd-item--reset:hover { color: var(--ink); }
+.otk-dd-badge { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+
+/* --- иконки приложений в таблице Обзора -------------------------------------- */
+.otk-app-cell { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.otk-app-cell > span:not(.otk-app-ico) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otk-app-ico {
+  width: 28px; height: 28px; border-radius: 7px; flex: none; object-fit: cover;
+  border: 1px solid var(--line); background: var(--surface-subtle);
+}
+.otk-app-ico-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.8rem; font-weight: 600; color: var(--accent);
+  background: var(--accent-surface); border-radius: 7px;
+}
+
+/* --- вкладка «Вопросы»: управление ------------------------------------------- */
+.otk-qmodal { max-width: 720px; max-height: 90vh; overflow-y: auto; }
+.otk-qmodal .otk-form-grid { margin: 12px 0 0; }
+.otk-qmodal h4 { margin: 14px 0 6px; font-size: 1rem; }
+.otk-qitem {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  background: var(--surface-subtle);
+}
+.otk-qitem + .otk-qitem { margin-top: 10px; }
+.otk-qitem label { display: block; margin: 8px 0 0; font-size: 0.85rem; }
+.otk-qitem textarea, .otk-qitem select { width: 100%; }
+.otk-qitem .otk-form-hint { display: block; margin-top: 2px; }
+.otk-qmodal select, .otk-qmodal input[type="number"] { width: auto; }
+
+/* поля формы вопроса: единая ширина и высота в духе Платона */
+.otk-qmodal input[type="text"], .otk-qmodal textarea, .otk-qmodal select, .otk-qmodal input[type="number"] {
+  width: 100%; min-height: 34px; padding: 6px 10px; margin-top: 4px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--ink); font: inherit;
+}
+.otk-qmodal input[type="number"] { width: 110px; }
+.otk-qmodal select[multiple] { min-height: 80px; }
+.otk-table td .otk-pill { margin-right: 4px; }
+
+/* --- тумблер «Активен» в списке вопросов -------------------------------------- */
+.otk-switch {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  background: none; border: none; padding: 0; font: inherit; color: var(--ink);
+}
+.otk-switch__track {
+  width: 34px; height: 18px; border-radius: 999px; flex: none; position: relative;
+  background: var(--surface-subtle); border: 1px solid var(--line);
+  transition: background 0.15s, border-color 0.15s;
+}
+.otk-switch__track::after {
+  content: ''; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+  transition: left 0.15s;
+}
+.otk-switch[aria-checked="true"] .otk-switch__track { background: var(--green); border-color: var(--green); }
+.otk-switch[aria-checked="true"] .otk-switch__track::after { left: 17px; }
+.otk-switch__label { font-size: 0.85rem; font-weight: 600; }
+.otk-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+.otk-qstate { font-size: 0.78rem; color: var(--muted); margin-top: 3px; line-height: 1.25; max-width: 240px; }
+
+/* --- тумблер «Активен» в модалке вопроса -------------------------------------- */
+.otk-switch--form { background: none; border: none; padding: 0; font: inherit; color: var(--ink); font-weight: 600; width: fit-content; }
+.otk-switch--form input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.otk-switch--form:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+
+/* -- подвкладки внутри раздела (например, «Аналитика»: Конструктор / Мои подборки) */
+.otk-subtabs {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  padding: 0 0 8px; margin-bottom: 16px;
+  border-bottom: 1px dashed var(--line);
+}
+.otk-subtabs button {
+  padding: 7px 12px; border-radius: 8px;
+  color: var(--muted); font-size: 0.82rem; font-weight: 600;
+  transition: background var(--motion-feedback) ease, color var(--motion-feedback) ease;
+}
+.otk-subtabs button:hover { color: var(--ink); background: var(--surface-subtle); }
+.otk-subtabs button[aria-selected="true"] { color: var(--ink); background: var(--selection-surface); }
+
+/* -- заголовок группы внутри дропдауна (для «Вопросов»: базовый / свой) ------ */
+.otk-dd-group {
+  min-height: 26px; display: flex; align-items: flex-end;
+  padding: 8px 10px 2px; font-size: 11px; font-weight: 600;
+  color: var(--muted); text-transform: none; letter-spacing: 0;
+}
+.otk-dd-group + .otk-dd-group, .otk-dd-item + .otk-dd-group {
+  border-top: 1px solid var(--line); margin-top: 4px;
+}
+.otk-dd-group:first-child { padding-top: 4px; }
+
+/* -- ручные границы «от/до» внутри дропдауна «Период» ----------------------- */
+.otk-dd-dates {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px; border-top: 1px solid var(--line); margin-top: 4px;
+  font-size: 0.8rem; color: var(--muted);
+}
+.otk-dd-dates input {
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px;
+  min-height: 30px; font-size: 12px;
+  background: var(--surface-subtle); color: var(--ink);
+}
+
+/* -- меню с описаниями пунктов (дропдаун «Вопросы» в конструкторе) ---------- */
+.otk-dd-menu--wide { min-width: 420px; max-width: min(600px, 94vw); }
+.otk-dd-menu--desc .otk-dd-item__texts { display: grid; gap: 2px; min-width: 0; }
+.otk-dd-menu--desc label.otk-dd-item { align-items: flex-start; min-height: 0; padding: 6px 8px 6px 7px; }
+.otk-dd-item__title { font-weight: 400; }
+.otk-dd-item__desc {
+  font-size: 11.5px; font-weight: 400; color: var(--muted);
+  line-height: 1.3; white-space: normal;
+}
+
+/* --- модалка предпросмотра: две колонки «попали / за бортом» ---------------- */
+.otk-pvmodal { max-width: 1200px; width: min(1200px, 94vw); max-height: 88vh; overflow-y: auto; }
+.otk-pvcols {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+  margin-top: 12px; align-items: start;
+}
+@media (max-width: 900px) { .otk-pvcols { grid-template-columns: 1fr; } }
+.otk-pvcols .otk-card h4 { margin: 0 0 8px; font-size: 0.95rem; }
+.otk-pvcols .otk-preview-card { margin-bottom: 10px; }
+
+/* ================================================== P3.11 — дизайн-пакет -----
+ Типографика Платона: tabular-nums глобально, единая шкала экранов, читаемые
+ мелкие подписи; движение 140–220ms; пустые состояния отделены от нулей. */
+
+/* 1.1.2: табличные цифры везде — счётчики не дёргают ширину колонок */
+body.otk-standalone { font-variant-numeric: tabular-nums; }
+
+/* 1.1.1: заголовок экрана — единая шкала (кроме «Обзора» с KPI) */
+.otk-screen-head h2 {
+  font-size: 1.25rem; font-weight: 720; letter-spacing: -0.02em; margin: 0;
+}
+.otk-screen-head .otk-screen-sub {
+  font-size: 0.85rem; color: var(--muted); margin: 2px 0 0;
+}
+
+/* 1.1.3: мелкие подписи ≥ 12px */
+.otk-metrics small { font-size: 0.72rem; }
+.otk-table .otk-cell-muted { font-size: 0.78rem; }
+
+/* 1.2.2: подвкладки — визуально «внутренний» уровень, не третий ряд табов */
+.otk-subtabs {
+  padding: 8px 10px; margin-bottom: 16px;
+  background: var(--surface-subtle);
+  border-radius: 10px 10px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 1.3.1: аффорданс кликабельной строки + отклик на нажатие */
+tr.is-clickable td:first-child::after { content: "⌄"; color: var(--muted); margin-left: 6px; font-size: 0.7rem; }
+tr.is-clickable:active td { background: color-mix(in srgb, var(--violet-strong) 8%, var(--surface)); }
+.otk-row-actions button:hover { transform: translateX(1px); }
+.otk-row-actions button, .otk-btn { transition: all var(--motion-feedback) ease; }
+
+/* 1.3.2: бар доли в ячейке матрицы — сравнение без чтения цифр */
+.otk-share-bar {
+  height: 3px; margin-top: 4px; border-radius: 2px; max-width: 120px;
+  background: var(--surface-subtle); overflow: hidden;
+}
+.otk-share-bar i {
+  display: block; height: 100%; background: var(--violet-strong);
+  transition: width 400ms cubic-bezier(.2, .7, .3, 1);
+}
+
+/* 1.3.3: «нет данных» ≠ 0 — лёгкая штриховка + приглушение */
+.otk-cell-nodata {
+  color: var(--muted);
+  background: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--muted) 6%, transparent) 6px 12px);
+}
+
+/* 1.3.4: матрица — липкие заголовок и первая колонка */
+.otk-table--matrix { border-collapse: separate; border-spacing: 0; }
+.otk-table--matrix th { position: sticky; top: 0; z-index: 2; background: var(--surface-subtle); }
+.otk-table--matrix td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+
+/* 1.7.1: появление модалки по коду Платона (180ms) */
+.otk-modal { animation: otk-modal-enter 180ms ease; }
+@keyframes otk-modal-enter { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+
+/* 1.7.1: toast — подтверждение действия после закрытия модалки */
+.otk-toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 200;
+  background: var(--blue-deep, #1c2f6e); color: #fff;
+  padding: 10px 16px; border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.25);
+  font-size: 0.84rem; max-width: 420px;
+  animation: otk-toast-in 180ms ease;
+}
+@keyframes otk-toast-in { from { opacity: 0; transform: translateY(8px); } }
+.otk-toast.is-gone { opacity: 0; transition: opacity 220ms ease; }
+/* fix5 Ф1: кнопка действия внутри toast (ровно одна; fix1 §6) */
+.otk-toast__act {
+  margin-left: 6px; padding: 2px 10px; border: 1px solid rgba(255,255,255,.55);
+  background: transparent; color: #fff; border-radius: 8px;
+  font: inherit; font-size: 0.8rem; cursor: pointer; white-space: nowrap;
+}
+.otk-toast__act:hover { background: rgba(255,255,255,.15); }
+
+/* 1.8.2: дропдаун — появление 140ms + каретка крутится */
+.otk-dd-menu { animation: otk-menu-in 140ms ease; transform-origin: top left; }
+@keyframes otk-menu-in { from { opacity: 0; transform: translateY(-4px); } }
+.otk-dd-caret { display: inline-block; transition: transform var(--motion-feedback) ease; }
+.otk-dd-btn[aria-expanded="true"] .otk-dd-caret { transform: rotate(180deg); }
+
+/* 1.9.2: раскрытие панелей — grid-rows, плавно (220ms) */
+.otk-reveal { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms ease; }
+.otk-reveal.is-open { grid-template-rows: 1fr; }
+.otk-reveal > div { overflow: hidden; }
+
+/* 1.5.2/1.9.3: пересчёт — стале-состояние + indeterminate-полоса */
+.is-stale { opacity: .45; pointer-events: none; transition: opacity 180ms ease; }
+.otk-progress--indeterminate { background: var(--surface-subtle); overflow: hidden; position: relative; }
+.otk-progress--indeterminate::after {
+  content: ""; position: absolute; inset: 0; width: 40%;
+  background: var(--violet-strong); border-radius: inherit;
+  animation: otk-indet 1.2s ease-in-out infinite;
+}
+@keyframes otk-indet { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
+.otk-data-fresh { animation: otk-data-in 220ms ease; }
+@keyframes otk-data-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* 1.9.1: смена вкладки — переигрывание panel-enter */
+.otk-tab-anim { animation: otk-panel-enter 180ms ease; }
+
+/* 1.9.5: полоса тональности — пропорции анимируются */
+.otk-sent-stack i { transition: width 300ms ease; }
+
+/* 1.9.6: running-джоба — пульс «идёт работа» */
+.otk-progress__bar.is-running {
+  background: linear-gradient(90deg, var(--violet), var(--accent-strong));
+  animation: otk-pulse 1.6s ease-in-out infinite;
+}
+@keyframes otk-pulse { 50% { opacity: .7; } }
+
+/* 1.5.1: панель фоновых работ в шапке — sticky на всех вкладках */
+.otk-workpanel {
+  position: sticky; top: 64px; z-index: 15;
+  margin: 0 0 16px; padding: 10px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 12px;
+  font-size: 0.84rem;
+  animation: otk-panel-enter 180ms ease;
+}
+.otk-workpanel .otk-progress { flex: 1; }
+
+/* каждая новая анимация — только классами (ловится reduce-блоком выше) */
+
+/* ===================================================== fix4 Э1–Э4 ============
+   «Спросить» (typeahead, чипы, визитка, динамика), таблица подборок 44px,
+   карточка рецепта, авто-diff с amber-баннером. Только токены обеих тем. */
+
+/* Э1.1: typeahead-строки (button»-версия .otk-dd-item, первый — подсвечен) */
+.otk-dd-item.list-dd-item { justify-content: space-between; gap: 10px; }
+.otk-dd-item.list-dd-item .otk-dd-item__title { font-size: 13.5px; }
+.otk-dd-item.list-dd-item.is-sel { background: var(--selection-surface); font-weight: 600; }
+
+/* Э2.4: «⋯»-меню — пункт удаления красным */
+.otk-dd-item.is-danger { color: var(--red); font-weight: 600; }
+.otk-dd-item.is-danger:hover { color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--surface)); }
+.otk-menu--right .otk-dd-menu { left: auto; right: 0; }
+
+/* Э2.5: destructive-кнопка модалки удаления */
+.otk-btn-danger { color: #fff; background: var(--red); }
+.otk-btn-danger:hover { background: color-mix(in srgb, var(--red) 85%, #000); }
+
+/* Э1.3: цитаты визитки — 2 строки ellipsis, клик → otk-reveal полный текст */
+.otk-clamp-2 {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; cursor: pointer; white-space: normal;
+}
+.otk-clamp-2.is-open { display: block; -webkit-line-clamp: unset; cursor: auto; }
+
+/* Э2.1: таблица-библиотека — строка 44px, колонки с ellipsis */
+.otk-table--saves th { white-space: nowrap; }
+.otk-table--saves td { padding-top: 8px; padding-bottom: 8px; white-space: nowrap; }
+.otk-table--saves .otk-cell-why, .otk-table--saves .otk-cell-rules, .otk-table--saves .otk-cell-run {
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-size: 0.78rem;
+}
+.otk-table--saves .otk-cell-rules { max-width: 160px; }
+.otk-table--saves .otk-cell-run { max-width: 130px; }
+.otk-table--saves tr[data-detail-row] td { white-space: normal; }
+.otk-table--saves .otk-dd-btn { min-height: 30px; padding: 0 8px; }
+
+/* Э1.3: шапка визитки — чип-строка области не разъезжается */
+.otk-answer-card .otk-chip { font-size: 0.72rem; padding: 2px 9px; cursor: default; }
+
+/* Э1.2: чипы-подсказки «Спросить» — чуть крупнее строки, топ-8 */
+.otk-chipbar .otk-chip[data-chip-q] { font-weight: 600; }
+
+/* Э4.3: авто-diff — сводка и баннеры */
+.otk-diff-auto h4 { font-size: 0.85rem; }
+.otk-diff-auto .otk-note { border-radius: 0 10px 10px 0; border-left: 3px solid var(--amber); background: var(--surface-subtle); }
+
+@media (max-width: 760px) {
+  .otk-table--saves .otk-cell-why, .otk-table--saves .otk-cell-rules { max-width: 110px; }
+}

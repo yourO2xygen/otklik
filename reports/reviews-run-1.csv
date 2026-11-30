@@ -1,0 +1,7 @@
+﻿app,store,date,rating,body,url,domain-auth,domain-payments
+app-b,google_play,2026-09-07,3,Не могу войти после смены номера телефона,https://play.google.com/store/apps/details?id=ru.test.app-b&reviewId=p1-1,да,нет
+app-b,rustore,2026-09-06,1,"Смс с кодом не приходит уже час, поддержка молчит",https://apps.rustore.ru/app/ru.test.app-b/reviews,да,нет
+app-a,app_store,2026-09-05,2,"Пароль не принимает, восстановление не работает",https://apps.apple.com/ru/app/id111111111?see-all=reviews,да,нет
+app-a,google_play,2026-09-04,1,"Выкидывает из аккаунта каждые полчаса, задолбало перелогиниваться",https://play.google.com/store/apps/details?id=ru.test.app-a&reviewId=p1-2,да,нет
+app-a,rustore,2026-09-03,2,"Купил новый телефон, теперь не могу войти в аккаунт — код подтверждения не приходит",https://apps.rustore.ru/app/ru.test.app-a/reviews,да,нет
+app-a,app_store,2026-09-02,1,"Не приходит смс с кодом при входе, второй день не могу зайти",https://apps.apple.com/ru/app/id111111111?see-all=reviews,да,нет

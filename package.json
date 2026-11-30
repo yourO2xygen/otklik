@@ -1,0 +1,12 @@
+{
+  "name": "otklik",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "status": "node cli.js status",
+    "test": "node core/db/test-db.js"
+  }
+}

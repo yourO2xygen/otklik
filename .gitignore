@@ -1,0 +1,23 @@
+# Секреты и локальное состояние — не в репозиторий
+.env
+.server.log
+.server.pid
+*.log
+
+# Рабочие файлы исследования — не часть скилла
+research/
+
+# Временные скриншоты разработки дашборда
+screenshots/
+
+# Служебные файлы SQLite (сам reviews.db — через Git LFS)
+reviews.db-shm
+reviews.db-wal
+
+# Сборки
+otklik-*.zip
+
+# Зависимости и кэши
+node_modules/
+__pycache__/
+*.pyc
