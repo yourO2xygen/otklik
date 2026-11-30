@@ -37,15 +37,17 @@ report (md/csv: числа — SQL, текст — report-модель)
 | Путь | Назначение | Ключевое |
 |---|---|---|
 | `core/db` | слой БД (SQLite, WAL, `node:sqlite`), все таблицы | `openDb(path)`; `reviews.upsertReview` (детект изменений), `annotations.getMissingProfiles`, `jobs.claimNextJob` (атомарный), `questions.upsertQuestion`, `runs.diffRuns`, остальные модули по `core/db/README.md` |
-| `core/sources` | адаптеры сторов + ядро синка | `gp-scrape` / `as-rss` / `as-amp` / `rustore-web` / `manual-import` (+4 TBD); `sync.syncAppStore` (watermark, дифф, health), `http.SourceError` + `httpRequest`; контракт адаптера — `adapter.js` |
+| `core/sources` | адаптеры сторов + ядро синка | `gp-scrape` / `as-rss` / `as-amp` / `rustore-web` / `manual-import` (+4 TBD); `sync.syncAppStore` (watermark, дифф, health), `sync.syncPlan` (план источников для CLI/агента), `http.SourceError` + `httpRequest`; контракт адаптера — `adapter.js` |
 | `core/catalog` | поиск приложений по трём сторам | `search.searchAllStores(query)`, `addApp.addAppFromCatalog(db, …)`, `resolve.resolveByName(query)` |
-| `core/annotate` | разметка (двухэтапная) | `jev.js` (пул 5), `deepseek.js` (json_schema strict), `base-questions.seedBaseQuestions`, `annotate.runProfile` + `estimate` (dry-run), `quotes.extractQuotes`, `needs-human.getNeedsHuman` |
+| `core/annotate` | разметка (двухэтапная) | `jev.js` (пул 5), `deepseek.js` (json_schema strict), `base-questions.BASE_QUESTIONS`/`seedBaseQuestions` (фикстуры/сид пустой БД дистрибутива, в живой БД не сидится), `annotate.runProfile` + `estimate` (dry-run), `quotes.extractQuotes`, `needs-human.getNeedsHuman` |
 | `core/jobs` | исполнитель джоб | `runner.runPendingJobs(db, handlers, {once})`, `jobCtx.setProgress/finish` |
 | `core/query` | аналитика (только SQL считает числа) | `createQueryApi(db)`: `getReviews/getCoverage/getTopicStats/getTimeseries/compareApps`; `selection.js`: `createSelection/previewSelection/runSelection/diffRuns` |
 | `core/report` | отчёты | `report.buildReport(db, run_id, {withLLM, compare_run_id})`, `exportCSV/exportCSVReviews` |
 | `dashboard/page` | page-module дашборда (дизайн Платона) | `mount(rootEl, api)` — одна кодовая база для embedded и standalone |
 | `dashboard/standalone` | мини-шелл Платона (рабочий режим) | монтирует `../page/`; сервер — `dashboard/server.js` |
-| `cli.js` | команды агента: `status/up/down/jobs/sync/profile/search/add-app/state/import-reviews/report` | см. PLAN §11 |
+| `dashboard/ctl.js` | жизненный цикл сервера дашборда | `serverInfo/findServerUrl/startServer/stopServer` (pid-файл, URL из лога, spawn, POST /shutdown) — те же функции зовёт `cli.js` для `up/down` |
+| `core/agent` | Node-библиотека скилла (замена python/otklik) | `createAgent(db)`, `snapshot/brief`, мутации (`sync/profile/search_app/add_app/…`), gold (`gold_status/gold_sample/gold_import`); карта API — `core/agent/README.md` и `index.js` |
+| `cli.js` | команды агента: `status/icons/sync/profile/search/add-app/state/import-reviews/selection/gold/report/export/export-reviews/jobs/token/doctor/up/down(shutdown)` | `up/down` — через `dashboard/ctl.js`, см. PLAN §11 |
 
 Весь код — CommonJS, только Node stdlib (`fetch`, `node:sqlite`), без npm.
 
@@ -78,9 +80,10 @@ UPSERT'ит в `reviews`. Watermark в `sync_state` на `(app_key, store, count
 Повторный прогон с теми же правилами → `diffRuns` = «повторяющиеся vs новые
 темы». Подробности и инварианты — `query-api.md`.
 
-## Схема БД (19 таблиц, группы)
+## Схема БД (20 таблиц + FTS5, группы)
 
-Полный DDL — `core/db/schema.sql`, принципы — PLAN §6.
+Полный DDL — `core/db/schema.sql` (накатывается целиком в `openDb` при
+открытии, всё `IF NOT EXISTS` — отдельных миграций нет), принципы — PLAN §6.
 
 | Группа | Таблицы | Назначение |
 |---|---|---|
@@ -88,6 +91,7 @@ UPSERT'ит в `reviews`. Watermark в `sync_state` на `(app_key, store, count
 | Provenance | `source_capabilities` | источник → поле → available/never/partial + причина (не догадки) |
 | Отзывы | `reviews_raw`, `reviews`, `reviews_fts` | сырьё (форматы меняются — нормализуем из него заново), канон (UNIQUE `(store, app_key, store_review_id)`), FTS5 trigram |
 | Синк | `sync_state`, `source_health` | watermark на (app, store, country); ошибки источников (broken после 3 подряд) |
+| Состояние | `app_settings`, `annotate_state` | настройки UI (key → value_json, сервер перечитывает тиком — без рестарта); память «вопрос был покрыт 100%» — точка отсчёта «новых неразмеченных» |
 | Джобы | `jobs` | очередь (queued/running/paused/done/failed/cancelled), прогресс, лог; писатель один |
 | Разметка | `questions`, `question_items`, `annotations`, `quotes`, `gold_labels` | вопрос (version при любой правке) → items (jev noul/choice/score) → аннотации (text_hash, model_role, трассировка) → цитаты (validated) → эталон для точности |
 | Подборки | `selections`, `selection_runs`, `selection_matches` | воспроизводимые правила отбора + прогоны + состав matched |
@@ -114,8 +118,9 @@ UPSERT'ит в `reviews`. Watermark в `sync_state` на `(app_key, store, count
 
 - **Новый источник**: интерфейс `SourceAdapter` — `core/sources/adapter.js`
   (контракт в комментарии), транспорта и маппинга — `endpoints.md`; сида
-  capabilities — `core/db/capabilities.js`; инструкция — `adding-source.md`
-  (PLAN §7.6 про TBD-заглушки).
+  capabilities — `core/db/capabilities.js`; контракт источников и статус
+  адаптеров (5 ok + 4 TBD) — `core/sources/README.md` (PLAN §7.6 про
+  TBD-заглушки).
 - **Новый вопрос**: `upsertQuestion` (`core/db/questions.js`) — 1–3 items
   (jev noul/choice/score), автоматически `version+1` → переразметка только
   этого вопроса; пошагово — `adding-question.md`.

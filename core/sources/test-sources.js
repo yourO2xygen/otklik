@@ -4,13 +4,25 @@
 //   GP      ru.yandex.music      — 1 страница batchexecute
 //   AS RSS  520797969            — 1-2 страницы RSS
 //   RuStore ru.yandex.music      — 1 страница web-api
-// Заливает в РЕАЛЬНУЮ otklik/reviews.db (приложение создаётся через
-// apps.addApp, если нет). Выводит по каждому стору: получено/добавлено,
-// пример отзыва, total, min/max даты, валидность ключевых полей.
+// По умолчанию пишет во ВРЕМЕННУЮ БД в /tmp/opencode (уникальный каталог,
+// после прогона не удаляется — можно посмотреть руками). Живая reviews.db
+// проекта НЕ открывается и НЕ трогается.
+// Выводит по каждому стору: получено/добавлено, пример отзыва, total,
+// min/max даты, валидность ключевых полей.
 //
-// Запуск: node core/sources/test-sources.js [--db path] [--pages-gp 1] [--pages-as 2] [--pages-rs 1]
+// Запуск: node core/sources/test-sources.js [--pages-gp 1] [--pages-as 2] [--pages-rs 1]
+//         node core/sources/test-sources.js --db ПУТЬ [--i-know] [опции страниц]
+//
+//   --db ПУТЬ   — писать в указанную БД (создаст при отсутствии);
+//                 если это reviews.db проекта — нужно ДОБАВИТЬ --i-know
+//                 (иначе отказ с кодом 2; защита от фантомных дублей приложений).
+//   --i-know    — явное «я знаю, что лью в живую базу» (только с --db).
+//
+// Коды выхода: 0 — прогон был (хотя бы один стор OK); 1 — все легли/фатал;
+//              2 — небезопасный вызов (live reviews.db без --i-know).
 
 const path = require('node:path');
+const fs = require('node:fs');
 
 const { openDb } = require('../db');
 const appsDb = require('../db/apps');
@@ -61,15 +73,45 @@ function reportStore(store, res, db, appKey) {
   line(`  валидность (n=${all.length}): id ${pct(all.filter((r) => r.store_review_id).length)}, оценка ${pct(all.filter((r) => r.rating >= 1 && r.rating <= 5).length)}, текст ${pct(all.filter((r) => (r.body || '').trim()).length)}, дата ${pct(all.filter((r) => r.review_date).length)}`);
 }
 
+// Выбор БД: по умолчанию — временная в /tmp/opencode (безопасно), --db —
+// явный путь; reviews.db проекта без --i-know — отказ (код 2).
+const TMP_BASE = '/tmp/opencode';
+function resolveDbPath(argv) {
+  const dbArgIdx = argv.indexOf('--db');
+  if (dbArgIdx === -1) {
+    // Безопасный дефолт: уникальный каталог (mkdtemp-style) во временной зоне
+    fs.mkdirSync(TMP_BASE, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(TMP_BASE, 'test-sources-'));
+    return { dbPath: path.join(dir, 'reviews-smoke.db'), explicit: false };
+  }
+  const dbPath = path.resolve(argv[dbArgIdx + 1]);
+  const livePath = path.join(ROOT, 'reviews.db');
+  const same =
+    dbPath === livePath ||
+    (fs.existsSync(dbPath) && fs.existsSync(livePath) &&
+      fs.realpathSync(dbPath) === fs.realpathSync(livePath));
+  if (same && !argv.includes('--i-know')) {
+    console.error('⚠ ОТКАЗ: указана ЖИВАЯ reviews.db проекта (test-sources — это смоук,');
+    console.error('  он создаёт приложение yandex-music и мог оставить фантомные дубли —');
+    console.error('  такое уже случалось дважды). Живая база — только с явным двойным шагом:');
+    console.error('  node core/sources/test-sources.js --db ' + livePath + ' --i-know');
+    console.error('  Безопасный дефолт — без --db: временная БД в ' + TMP_BASE + '/test-sources-*/.');
+    process.exit(2);
+  }
+  if (same) {
+    console.log('⚠ --i-know принят: пишем в ЖИВУЮ базу ' + dbPath + ' (на свой страх и риск)');
+  }
+  return { dbPath, explicit: true };
+}
+
 async function main() {
-  const dbArgIdx = process.argv.indexOf('--db');
-  const dbPath = dbArgIdx !== -1 ? path.resolve(process.argv[dbArgIdx + 1]) : path.join(ROOT, 'reviews.db');
+  const { dbPath, explicit } = resolveDbPath(process.argv);
   const pagesGp = arg('--pages-gp', 1);
   const pagesAs = arg('--pages-as', 2);
   const pagesRs = arg('--pages-rs', 1);
 
   console.log('Живой smoke-тест источников «Отклика» (Яндекс Музыка)');
-  console.log(`БД: ${dbPath}`);
+  console.log(`БД: ${dbPath}${explicit ? '' : '  (временная, без --db — безопасный дефолт)'}`);
 
   const db = openDb(dbPath);
   capabilitiesDb.seedSourceCapabilities(db);
